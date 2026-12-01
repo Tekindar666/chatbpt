@@ -20,8 +20,10 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const message = body.message;
-    const thread = codex.startThread();
-    const result = await thread.run(message);
+    const thread = codex.startThread({
+      workingDirectory: process.cwd(),
+    });
+    const result = await thread.run(`$chinese-chamion-aliases\n\n${message}`);
 
     return Response.json({
       message: result.finalResponse,
