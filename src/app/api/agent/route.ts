@@ -1,4 +1,11 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { Codex } from "@openai/codex-sdk";
+import { counterRequestSchema } from "@/lib/counters/contract";
+import { buildAgentPrompt } from "@/lib/agent/prompt";
+import { runAgentTurn } from "@/lib/agent/run";
+
+export const runtime = "nodejs";
 
 const codex = new Codex({
   config: {
@@ -10,6 +17,8 @@ const codex = new Codex({
           "lol_list_summoner_matches",
           "lol_get_champion_analysis",
           "lol_get_lane_matchup_guide",
+          "lol_list_lane_meta_champions",
+          "lol_list_champion_details",
         ],
       },
     },
@@ -17,18 +26,35 @@ const codex = new Codex({
 });
 
 export async function POST(request: Request) {
+  let body: unknown;
   try {
-    const body = await request.json();
-    const message = body.message;
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+
+  const parsed = counterRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json({ error: "Expected a non-empty message and optional player identity." }, { status: 400 });
+  }
+
+  try {
+    const aliases = await readFile(path.join(
+      process.cwd(), ".agents/skills/chinese-champion-aliases/SKILL.md",
+    ), "utf8");
     const thread = codex.startThread({
       workingDirectory: process.cwd(),
+      sandboxMode: "read-only",
+      approvalPolicy: "never",
+      webSearchMode: "disabled",
     });
-    const result = await thread.run(`$chinese-chamion-aliases\n\n${message}`);
-
-    return Response.json({
-      message: result.finalResponse,
-    });
+    const result = await runAgentTurn(
+      thread, buildAgentPrompt(parsed.data, aliases), request.signal,
+    );
+    return Response.json(result);
   } catch {
-    throw new Error("error when connecting to openai server");
+    return Response.json({
+      error: "Could not produce validated recommendations. Please retry.",
+    }, { status: 502 });
   }
 }
