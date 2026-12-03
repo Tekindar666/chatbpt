@@ -177,8 +177,9 @@ export function getMainPositions(signal?: AbortSignal) {
   });
 }
 
-export type BuildOption = { names: string[]; play: number; win: number };
-export type RuneOption = BuildOption & { primaryTree: string; secondaryTree: string; secondary: string[] };
+export type BuildEntry = { name: string; id: number | null };
+export type BuildOption = { entries: BuildEntry[]; play: number; win: number };
+export type RuneOption = BuildOption & { tree: BuildEntry; secondaryTree: BuildEntry; secondary: BuildEntry[] };
 export type BuildData = {
   runes: RuneOption[];
   spells: BuildOption[];
@@ -198,20 +199,26 @@ const oneOrMany = <T extends z.ZodType>(item: T) =>
     .transform((items): z.output<T>[] => items ?? []);
 
 const played = { play: z.number(), win: z.number() };
-const itemsEntry = z.object({ ids_names: z.array(z.string()), ...played });
+const ids = z.array(z.number()).nullish().transform((values) => values ?? []);
+const id = z.number().nullish().transform((value) => value ?? null);
+const itemsEntry = z.object({ ids, ids_names: z.array(z.string()), ...played });
 
 const buildSchema = z.object({
   my_champion: z.string().nullish(),
   opponent_champion: z.string().nullish(),
   data: z.object({
     runes: oneOrMany(z.object({
+      primary_page_id: id,
       primary_page_name: z.string(),
+      primary_rune_ids: ids,
       primary_rune_names: z.array(z.string()),
+      secondary_page_id: id,
       secondary_page_name: z.string(),
+      secondary_rune_ids: ids,
       secondary_rune_names: z.array(z.string()),
       ...played,
     })),
-    summoner_spells: oneOrMany(z.object({ ids_names: z.array(z.union([z.string(), z.number()])), ...played })),
+    summoner_spells: oneOrMany(z.object({ ids, ids_names: z.array(z.union([z.string(), z.number()])), ...played })),
     starter_items: oneOrMany(itemsEntry),
     boots: oneOrMany(itemsEntry),
     core_items: oneOrMany(itemsEntry),
@@ -223,13 +230,17 @@ const buildSchema = z.object({
 });
 
 const GENERAL_BUILD_FIELDS = [
-  "data.runes.{primary_page_name,primary_rune_names[],secondary_page_name,secondary_rune_names[],play,win}",
-  "data.summoner_spells.{ids_names[],play,win}",
-  "data.starter_items.{ids_names[],play,win}",
-  "data.boots.{ids_names[],play,win}",
-  "data.core_items.{ids_names[],play,win}",
+  "data.runes.{primary_page_id,primary_page_name,primary_rune_ids[],primary_rune_names[],"
+    + "secondary_page_id,secondary_page_name,secondary_rune_ids[],secondary_rune_names[],play,win}",
+  "data.summoner_spells.{ids[],ids_names[],play,win}",
+  "data.starter_items.{ids[],ids_names[],play,win}",
+  "data.boots.{ids[],ids_names[],play,win}",
+  "data.core_items.{ids[],ids_names[],play,win}",
   "data.skill_masteries.{ids[],play,win}",
 ];
+
+const pair = (names: string[], ids: number[]): BuildEntry[] =>
+  names.map((name, index) => ({ name, id: ids[index] ?? null }));
 
 /** Build for the champion in a lane: against the opponent when given, otherwise the general build. */
 export function getBuild(
@@ -250,22 +261,29 @@ export function getBuild(
         champion: championKey, position, game_mode: "ranked", lang, desired_output_fields: GENERAL_BUILD_FIELDS,
       }, signal);
     const { my_champion: mine, opponent_champion: theirs, data } = buildSchema.parse(raw);
-    const items = (entry: z.infer<typeof itemsEntry>) => ({ names: entry.ids_names, play: entry.play, win: entry.win });
+    const items = (entry: z.infer<typeof itemsEntry>) =>
+      ({ entries: pair(entry.ids_names, entry.ids), play: entry.play, win: entry.win });
     const advantage = data.lane_advantage_champion;
     return {
       runes: data.runes.map((entry) => ({
-        names: entry.primary_rune_names, primaryTree: entry.primary_page_name,
-        secondary: entry.secondary_rune_names, secondaryTree: entry.secondary_page_name,
+        tree: { name: entry.primary_page_name, id: entry.primary_page_id },
+        entries: pair(entry.primary_rune_names, entry.primary_rune_ids),
+        secondaryTree: { name: entry.secondary_page_name, id: entry.secondary_page_id },
+        secondary: pair(entry.secondary_rune_names, entry.secondary_rune_ids),
         play: entry.play, win: entry.win,
       })),
       spells: data.summoner_spells.map((entry) => ({
-        names: entry.ids_names.map((name) => typeof name === "number" ? spellName(name, locale) : name),
+        entries: entry.ids_names.map((name, index) => typeof name === "number"
+          ? { name: spellName(name, locale), id: name }
+          : { name, id: entry.ids[index] ?? null }),
         play: entry.play, win: entry.win,
       })),
       starters: data.starter_items.map(items),
       boots: data.boots.map(items),
       cores: data.core_items.map(items),
-      skills: data.skill_masteries.map((entry) => ({ names: entry.ids, play: entry.play, win: entry.win })),
+      skills: data.skill_masteries.map((entry) => ({
+        entries: entry.ids.map((name) => ({ name, id: null })), play: entry.play, win: entry.win,
+      })),
       matchup: opponentKey ? {
         advantage: advantage && advantage === mine ? "champion" : advantage && advantage === theirs ? "opponent" : null,
         playStyle: data.recommended_play_style ?? null,

@@ -5,6 +5,7 @@ import type { BlindPickResponse } from "../blind-picks/contract";
 import type { BuildResponse } from "../builds/contract";
 import { findByName, type Catalog, type Champion } from "../champions/catalog";
 import type { CounterResponse } from "../counters/contract";
+import { iconResolver, type IconSet } from "../ddragon/icons";
 import type { Locale } from "../i18n/locales";
 import { findPlayerInMessages, resolveIntent, type Intent } from "../intent/parse";
 import type { BuildData, LaneEntry, Matchup, Matchups, PoolEntry, Position } from "../opgg/api";
@@ -24,6 +25,7 @@ export type RecommendDeps = {
   getMainPositions: (signal?: AbortSignal) => Promise<Map<string, Position>>;
   getBuild: (championKey: string, position: Position, opponentKey: string | null, locale: Locale,
     signal?: AbortSignal) => Promise<BuildData>;
+  getIcons: () => Promise<IconSet>;
   parseIntent: (request: AgentRequest, signal?: AbortSignal) => Promise<Intent>;
 };
 
@@ -364,6 +366,7 @@ async function build(
   if (!position) return buildResponse("needs_clarification", { ...fields, message: t.ask.lane });
   const lane = t.lanes[position];
 
+  const icons = settle(deps.getIcons());
   const general = () => settle(deps.getBuild(champion.opggKey, position, null, locale, signal));
   let data = opponent
     ? await settle(deps.getBuild(champion.opggKey, position, opponent.opggKey, locale, signal))
@@ -371,8 +374,10 @@ async function build(
   const matchupFailed = opponent !== null && !data.ok;
   if (matchupFailed) data = await general();
 
+  const loaded = await icons;
+  const resolve = iconResolver(loaded.ok ? loaded.value : null);
   // OP.GG only writes matchup tips in English.
-  const selected = data.ok ? selectBuild(data.value, locale === "en") : null;
+  const selected = data.ok ? selectBuild(data.value, resolve, { includeTip: locale === "en" }) : null;
   const usable = selected && (selected.core || selected.runes);
   const shownOpponent = opponent && !matchupFailed ? opponentSummary : null;
   const limitations = [
@@ -388,5 +393,11 @@ async function build(
     ...fields,
     opponent: shownOpponent,
     message: t.message.build(name, shownOpponent ? context.label(opponent!) : null, lane),
-  }, selected, limitations);
+  }, {
+    ...selected,
+    portraits: {
+      champion: resolve.champion(champion.id),
+      opponent: shownOpponent ? resolve.champion(shownOpponent.id) : null,
+    },
+  }, limitations);
 }

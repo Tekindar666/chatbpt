@@ -1,5 +1,6 @@
 import { agentRequestSchema } from "@/lib/agent/contract";
 import { getAliasSkill, getCatalog } from "@/lib/champions/load";
+import { getIconSet } from "@/lib/ddragon/api";
 import { parseIntentWithLlm } from "@/lib/intent/llm";
 import {
   getBuild, getDifficulties, getLaneMatchups, getLaneMeta, getMainPositions, getMatchups, getRankedPool,
@@ -16,6 +17,7 @@ const deps: RecommendDeps = {
   getDifficulties,
   getMainPositions,
   getBuild,
+  getIcons: getIconSet,
   parseIntent: (request, signal) =>
     parseIntentWithLlm(request.messages, getCatalog(), getAliasSkill(), signal),
 };

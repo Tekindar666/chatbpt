@@ -40,6 +40,8 @@ export const agentResponseSchema = z.discriminatedUnion("type", [
   buildResponseSchema,
 ]);
 
+export type AgentResponse = z.infer<typeof agentResponseSchema>;
+
 // Keep an object at the JSON Schema root; the model selects the response type.
 const outputShape = counterResponseShape.extend({
   type: z.enum(["counter_recommendations", "blind_pick_recommendations"]),

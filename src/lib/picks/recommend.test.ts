@@ -6,6 +6,7 @@ import { parseCatalog } from "../champions/catalog";
 import type { BuildResponse } from "../builds/contract";
 import type { CounterResponse } from "../counters/contract";
 import type { Locale } from "../i18n/locales";
+import type { IconSet } from "../ddragon/icons";
 import type { Intent } from "../intent/parse";
 import type { BuildData, Matchup, Matchups } from "../opgg/api";
 import { recommend, type RecommendDeps } from "./recommend";
@@ -17,14 +18,15 @@ const none: Matchups = { strong: [], weak: [], lane: [] };
 const MORDE = 82, AATROX = 266, ANIVIA = 34, SINGED = 27, JAYCE = 126, GAREN = 86, DARIUS = 122,
   TEEMO = 17, WUKONG = 62, KENNEN = 85, OLAF = 2;
 
+const e = (name: string, id: number | null = null) => ({ name, id });
 const buildData = (matchup: boolean): BuildData => ({
-  runes: [{ names: ["Conqueror"], primaryTree: "Precision", secondary: ["Bone Plating"], secondaryTree: "Resolve",
-    play: 900, win: 470 }],
-  spells: [{ names: ["Flash", "Ignite"], play: 1800, win: 900 }],
+  runes: [{ tree: e("Precision", 8000), entries: [e("Conqueror", 8010)], secondaryTree: e("Resolve", 8400),
+    secondary: [e("Bone Plating", 8473)], play: 900, win: 470 }],
+  spells: [{ entries: [e("Flash", 4), e("Ignite", 14)], play: 1800, win: 900 }],
   starters: [],
-  boots: [{ names: ["Plated Steelcaps"], play: 1900, win: 980 }],
-  cores: [{ names: ["Eclipse", "Sundered Sky", "Death's Dance"], play: 119, win: 68 }],
-  skills: [{ names: ["Q", "E", "W"], play: 1700, win: 950 }],
+  boots: [{ entries: [e("Plated Steelcaps", 3047)], play: 1900, win: 980 }],
+  cores: [{ entries: [e("Eclipse", 6692), e("Sundered Sky", 6610), e("Death's Dance", 6333)], play: 119, win: 68 }],
+  skills: [{ entries: [e("Q"), e("E"), e("W")], play: 1700, win: 950 }],
   matchup: matchup ? { advantage: "champion", playStyle: "aggressive", tip: "Respect Olaf's R." } : null,
 });
 
@@ -61,6 +63,10 @@ function deps(overrides: Partial<RecommendDeps> = {}): RecommendDeps {
     getDifficulties: vi.fn(async () => new Map([[TEEMO, 6], [GAREN, 5], [DARIUS, 2], [WUKONG, 5]])),
     getMainPositions: vi.fn(async () => new Map([["Aatrox", "top" as const], ["Sylas", "mid" as const]])),
     getBuild: vi.fn(async (_key: string, _position: string, opponentKey: string | null) => buildData(opponentKey !== null)),
+    getIcons: vi.fn(async (): Promise<IconSet> => ({
+      version: "16.23.1", items: new Set([6692]), spells: new Map(), runes: new Map(),
+      champions: new Map([[AATROX, "Aatrox.png"], [OLAF, "Olaf.png"]]),
+    })),
     parseIntent: vi.fn(async (): Promise<Intent> => ({ mode: "other", championId: null, opponentId: null, position: null })),
     ...overrides,
   };
@@ -184,9 +190,22 @@ describe("build recommendations", () => {
     expect(build).toMatchObject({
       status: "ok", champion: { id: AATROX }, opponent: { id: OLAF }, position: "top",
       message: "Aatrox build against Olaf in top:",
-      build: { core: { names: ["Eclipse", "Sundered Sky", "Death's Dance"], games: 119 }, lane_advantage: "champion",
-        tip: "Respect Olaf's R." },
+      build: { core: { games: 119 }, lane_advantage: "champion", tip: "Respect Olaf's R." },
     });
+  });
+
+  it("attaches Data Dragon icons and portraits when available", async () => {
+    const { build } = await buildFor({});
+    const cdn = "https://ddragon.leagueoflegends.com/cdn/16.23.1/img";
+    expect(build.build?.portraits).toEqual({ champion: `${cdn}/champion/Aatrox.png`, opponent: `${cdn}/champion/Olaf.png` });
+    expect(build.build?.core?.entries.map((entry) => entry.icon)).toEqual([`${cdn}/item/6692.png`, null, null]);
+  });
+
+  it("still answers, without icons, when Data Dragon is down", async () => {
+    const { build } = await buildFor({}, { getIcons: vi.fn(async () => { throw new Error("down"); }) });
+    expect(build.status).toBe("ok");
+    expect(build.build?.portraits).toEqual({ champion: null, opponent: null });
+    expect(build.build?.core?.entries.every((entry) => entry.icon === null)).toBe(true);
   });
 
   it("drops OP.GG's English-only tip from Chinese replies", async () => {

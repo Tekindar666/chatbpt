@@ -24,6 +24,7 @@ const counterReply = {
 };
 
 const counterLine = "Counters: Warwick 55.7% (1,000 games)";
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 const blindReply = {
   type: "blind_pick_recommendations",
@@ -185,35 +186,56 @@ test("clarifications are not summarized", async ({ page }) => {
   expect(summarized).toBe(false);
 });
 
-test("shows a build without a summary", async ({ page }) => {
+test("shows a build card with icons, without a summary, and sends it back as text", async ({ page }) => {
   let summarized = false;
   await page.route("**/api/summary", (route) => {
     summarized = true;
     return route.fulfill({ status: 502, json: {} });
   });
-  await mockAgent(page, (route) => route.fulfill({ json: {
+  const icons: string[] = [];
+  await page.route("https://ddragon.leagueoflegends.com/**", (route) => {
+    icons.push(route.request().url());
+    return route.fulfill({ contentType: "image/png", body: Buffer.from(PIXEL, "base64") });
+  });
+  const cdn = "https://ddragon.leagueoflegends.com/cdn/16.23.1/img";
+  const entry = (name: string, icon: string | null = null) => ({ name, icon });
+  const bodies = await mockAgent(page, (route) => route.fulfill({ json: {
     type: "build_recommendation", status: "ok",
     champion: champion(266, "Aatrox", "亚托克斯"), opponent: champion(2, "Olaf", "奥拉夫"), position: "top",
     build: {
-      runes: { primary_tree: "Precision", primary: ["Conqueror", "Triumph"], secondary_tree: "Resolve",
-        secondary: ["Bone Plating"], games: 928, win_rate: 51.94 },
-      spells: { names: ["Flash", "Ignite"], games: 1883, win_rate: 51.41 },
-      starter: null, boots: null,
-      core: { names: ["Eclipse", "Sundered Sky", "Death's Dance"], games: 119, win_rate: 57.14 },
-      skill_priority: { names: ["Q", "E", "W"], games: 1751, win_rate: 54.88 },
+      portraits: { champion: `${cdn}/champion/Aatrox.png`, opponent: `${cdn}/champion/Olaf.png` },
+      runes: { primary_tree: entry("Precision"), primary: [entry("Conqueror"), entry("Triumph")],
+        secondary_tree: entry("Resolve"), secondary: [entry("Bone Plating")], games: 928, win_rate: 51.94 },
+      spells: { entries: [entry("Flash"), entry("Ignite")], games: 1883, win_rate: 51.41 },
+      starter: { entries: [entry("Doran's Blade"), entry("Health Potion"), entry("Health Potion")],
+        games: 1660, win_rate: 51.02 },
+      boots: null,
+      core: { entries: [entry("Eclipse", `${cdn}/item/6692.png`), entry("Sundered Sky"), entry("Death's Dance")],
+        games: 119, win_rate: 57.14 },
+      skill_priority: { entries: [entry("Q"), entry("E"), entry("W")], games: 1751, win_rate: 54.88 },
       lane_advantage: "champion", play_style: "aggressive", tip: null,
     },
     message: "Aatrox build against Olaf in top:",
-    limitations: [],
+    limitations: ["Builds are the most played choices in OP.GG ranked games."],
   } }));
   await page.goto("/");
   await page.getByLabel("Message").fill("我选剑魔，出装呢？");
   await page.getByLabel("Message").press("Enter");
 
-  await expect(page.getByText("Items: Eclipse → Sundered Sky → Death's Dance (119 games, 57.1% win)")).toBeVisible();
-  await expect(page.getByText("Lane advantage: Aatrox · Play style: aggressive")).toBeVisible();
+  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Assistant" }) });
+  await expect(card.getByRole("definition").filter({ hasText: "Eclipse" })).toContainText("119 games, 57.1% win");
+  await expect(card.getByText("2× Health Potion")).toBeVisible();
+  await expect(card.locator("img")).toHaveCount(3);
+  expect(icons.sort()).toEqual([`${cdn}/champion/Aatrox.png`, `${cdn}/champion/Olaf.png`, `${cdn}/item/6692.png`]);
   await expect(page.getByText("Summarizing…")).toHaveCount(0);
   expect(summarized).toBe(false);
+
+  await page.getByLabel("Message").fill("符文呢？");
+  await page.getByLabel("Message").press("Enter");
+  await expect(page.getByRole("heading", { name: "Assistant" })).toHaveCount(2);
+  const second = bodies.at(-1) as { messages: { role: string; content: string }[] };
+  expect(second.messages[1].content).toContain("Items: Eclipse → Sundered Sky → Death's Dance (119 games, 57.1% win)");
+  expect(second.messages[1].content).not.toContain("ddragon");
 });
 
 test("user messages stay plain text", async ({ page }) => {

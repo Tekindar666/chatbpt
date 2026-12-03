@@ -62,6 +62,7 @@ describe("formatResponse", () => {
   });
 });
 
+const entries = (...names: string[]) => names.map((name) => ({ name, icon: null }));
 const build: BuildResponse = {
   type: "build_recommendation",
   status: "ok",
@@ -69,15 +70,17 @@ const build: BuildResponse = {
   opponent: { id: 2, english_name: "Olaf", display_name: "奥拉夫" },
   position: "top",
   build: {
+    portraits: { champion: null, opponent: null },
     runes: {
-      primary_tree: "Precision", primary: ["Conqueror", "Triumph", "Legend: Haste", "Last Stand"],
-      secondary_tree: "Resolve", secondary: ["Revitalize", "Bone Plating"], games: 928, win_rate: 51.94,
+      primary_tree: { name: "Precision", icon: null }, primary: entries("Conqueror", "Triumph", "Legend: Haste", "Last Stand"),
+      secondary_tree: { name: "Resolve", icon: null }, secondary: entries("Revitalize", "Bone Plating"),
+      games: 928, win_rate: 51.94,
     },
-    spells: { names: ["Flash", "Ignite"], games: 1883, win_rate: 51.41 },
-    starter: { names: ["Doran's Blade", "Health Potion", "Health Potion"], games: 1660, win_rate: 51.02 },
-    boots: { names: ["Plated Steelcaps"], games: 1933, win_rate: 50.75 },
-    core: { names: ["Eclipse", "Sundered Sky", "Death's Dance"], games: 119, win_rate: 57.14 },
-    skill_priority: { names: ["Q", "E", "W"], games: 1751, win_rate: 54.88 },
+    spells: { entries: entries("Flash", "Ignite"), games: 1883, win_rate: 51.41 },
+    starter: { entries: entries("Doran's Blade", "Health Potion", "Health Potion"), games: 1660, win_rate: 51.02 },
+    boots: { entries: entries("Plated Steelcaps"), games: 1933, win_rate: 50.75 },
+    core: { entries: entries("Eclipse", "Sundered Sky", "Death's Dance"), games: 119, win_rate: 57.14 },
+    skill_priority: { entries: entries("Q", "E", "W"), games: 1751, win_rate: 54.88 },
     lane_advantage: "champion",
     play_style: "aggressive",
     tip: "Respect Olaf's R.",

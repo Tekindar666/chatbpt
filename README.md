@@ -23,12 +23,12 @@ flowchart LR
 ```
 
 1. **Intent** (`src/lib/intent/`): rules resolve mode (counter or blind pick), opponent, and lane from the alias table in `.agents/skills/chinese-champion-aliases/SKILL.md`. Follow-ups fill missing details from earlier user messages. Unclear messages, and every build question (出装, 符文, 加点, build, runes…), go to `gpt-5.6-luna`, falling back to `gpt-6-luna`. For builds the LLM tells the user's champion apart from the opponent using the conversation, so "我选剑魔，出装呢？" after a counter list means Aatrox against that opponent.
-2. **Data** (`src/lib/opgg/`): one shared OP.GG MCP connection, a parser for OP.GG's text format, zod-checked responses, and an in-memory cache: lane lists and matchup lists for 6 h, difficulty for 24 h, profiles for 5 min. The chat page preloads the saved profile through `/api/warm`.
+2. **Data** (`src/lib/opgg/`): one shared OP.GG MCP connection, a parser for OP.GG's text format, zod-checked responses, and an in-memory cache: lane lists and matchup lists for 6 h, difficulty for 24 h, profiles for 5 min. The chat page preloads the saved profile through `/api/warm`. Icons come from Riot's Data Dragon (`src/lib/ddragon/`): the latest patch plus its item, spell, rune, and champion lists, cached for 6 h.
 3. **Ranking** (`src/lib/picks/`): plain functions, unit-tested with fake data.
    - Counter: uses the opponent's full lane matchup list (~60 champions) from the undocumented `data.counters` field of `lol_get_lane_matchup_guide`. If that fails, it falls back to the 3-per-list counters from `lol_get_champion_analysis` and says so. Only champions on OP.GG's lane list that win the matchup (> 50%) count. Pool picks come first: up to 2 of the player's ranked champions, most personal games first. Then up to 4 statistical counters by win rate. With no winning pool champion, the reply suggests asking for a blind pick instead. If the lane list fails to load, the lane check is skipped and the reply says so.
    - Blind pick: the pool pick is the highest personal win rate among pool champions on OP.GG's lane list. The accessible pick is the highest lane win rate with OP.GG difficulty ≤ 5. Each pick suggests banning its worst returned counter below 50%.
    - Ties break by larger sample, then lower champion ID. If one champion wins both categories, it appears once.
-   - Build (`src/lib/picks/build.ts`): with an opponent, the matchup build from `lol_get_lane_matchup_guide`; otherwise the general build from `lol_get_champion_analysis`. Each piece (runes, spells, starter, boots, 3-item core, skill priority) is the most played option, not the highest win rate. Matchup core builds can have small samples, so the reply shows the core's games and win rate. A missing lane defaults to the champion's most played lane (`role_rate`), and the reply says so. OP.GG's matchup tip is English-only, so Chinese replies omit it. Builds skip the background summary.
+   - Build (`src/lib/picks/build.ts`): with an opponent, the matchup build from `lol_get_lane_matchup_guide`; otherwise the general build from `lol_get_champion_analysis`. Each piece (runes, spells, starter, boots, 3-item core, skill priority) is the most played option, not the highest win rate. Matchup core builds can have small samples, so the reply shows the core's games and win rate. A missing lane defaults to the champion's most played lane (`role_rate`), and the reply says so. OP.GG's matchup tip is English-only, so Chinese replies omit it. Builds skip the background summary. The server resolves OP.GG IDs to Data Dragon icon URLs; the contract only accepts URLs on that CDN, and an unknown ID or a Data Dragon outage just means no icon.
 4. **Reply**: templated text in the request's locale (`src/lib/picks/text.ts`), validated against `src/lib/agent/contract.ts`. The client then requests a 1–2 sentence summary from `/api/summary` using the selected model.
 
 Typical latency: 1–4 s, or milliseconds when cached; 4–8 s when the LLM parses intent. The summary arrives about 5 s later.
@@ -46,7 +46,7 @@ Typical latency: 1–4 s, or milliseconds when cached; 4–8 s when the LLM pars
 
 ## Frontend
 
-- `/` is the chat. The conversation lives only in React state and is lost on reload.
+- `/` is the chat. The conversation lives only in React state and is lost on reload. Each assistant message keeps its text (sent back as context) and its response object; builds render as a card with icons (`src/app/build-card.tsx`), everything else as Markdown.
 - `/profile` saves a Riot ID and generated analysis in localStorage.
 - The navbar holds the model and language selectors. The model is saved in localStorage, the language in a cookie so the server renders the right language.
 

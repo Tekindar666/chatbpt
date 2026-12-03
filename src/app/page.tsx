@@ -4,19 +4,22 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   MAX_ASSISTANT_MESSAGE_LENGTH, MAX_CHAT_MESSAGES, MAX_USER_MESSAGE_LENGTH,
-  agentResponseSchema, type ChatMessage,
+  agentResponseSchema, type AgentResponse, type ChatMessage,
 } from "@/lib/agent/contract";
 import { formatResponse } from "@/lib/chat/format-response";
 import { formatRiotId, useSavedProfile } from "@/lib/analysis/storage";
 import { useSelectedModel } from "@/lib/model-preference";
 import { MODEL_LABELS, type ModelId } from "@/lib/models";
 import { useI18n } from "@/lib/i18n/provider";
+import { BuildCard } from "./build-card";
 import { Markdown } from "./markdown";
 import styles from "./page.module.css";
 
 type DisplayedMessage = ChatMessage & {
   id: number;
   model?: ModelId;
+  /** Kept for rich rendering; `content` stays the plain text sent back as context. */
+  response?: AgentResponse;
   summary?: { status: "loading" } | { status: "done"; text: string };
 };
 
@@ -95,6 +98,7 @@ export default function Home() {
         role: "assistant",
         model,
         content: formatResponse(result.data, locale).slice(0, MAX_ASSISTANT_MESSAGE_LENGTH),
+        response: result.data,
         ...(summarize && { summary: { status: "loading" as const } }),
       }]);
       if (summarize) void loadSummary(id, result.data);
@@ -184,7 +188,9 @@ export default function Home() {
               )}
               {message.role === "user"
                 ? <p>{message.content}</p>
-                : <Markdown>{message.content}</Markdown>}
+                : message.response?.type === "build_recommendation" && message.response.build
+                  ? <BuildCard response={message.response} />
+                  : <Markdown>{message.content}</Markdown>}
             </article>
           ))}
           {pending && <p role="status">{t.chat.thinking}</p>}
