@@ -1,0 +1,95 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import type { ChatMessage } from "../agent/contract";
+import { parseCatalog } from "../champions/catalog";
+import { findPlayerInMessages, parseMessage, resolveIntent } from "./parse";
+
+const catalog = parseCatalog(readFileSync(".agents/skills/chinese-champion-aliases/SKILL.md", "utf8"));
+const user = (content: string): ChatMessage => ({ role: "user", content });
+const assistant = (content: string): ChatMessage => ({ role: "assistant", content });
+const resolve = (...messages: ChatMessage[]) => resolveIntent(messages, catalog);
+
+describe("parseMessage", () => {
+  it.each([
+    ["上路铁男怎么打？", [82], "top"],
+    ["中路劫怎么打", [238], "mid"],
+    ["how do I beat Dr. Mundo top", [36], "top"],
+    ["counter mf bot", [21], "adc"],
+    ["辅助布隆", [201], "support"],
+  ])("%s", (text, ids, position) => {
+    expect(parseMessage(text, catalog)).toMatchObject({ championIds: ids, position, ambiguous: false });
+  });
+
+  it("does not read champions or lanes inside unrelated words", () => {
+    expect(parseMessage("这个英雄容易上手吗，要谨慎", catalog).championIds).toEqual([]);
+    expect(parseMessage("狂野女猎手", catalog)).toMatchObject({ championIds: [76], position: null });
+    expect(parseMessage("stop the bottle", catalog).position).toBeNull();
+  });
+
+  it("flags ambiguous aliases and conflicting lanes", () => {
+    expect(parseMessage("电耗子怎么打", catalog).ambiguous).toBe(true);
+    expect(parseMessage("上路还是中路", catalog).ambiguous).toBe(true);
+  });
+});
+
+describe("resolveIntent", () => {
+  it("resolves a direct counter question", () => {
+    expect(resolve(user("上路铁男怎么打？"))).toEqual({
+      intent: { mode: "counter", opponentId: 82, position: "top" }, needsLlm: false,
+    });
+  });
+
+  it("resolves blind picks without an opponent", () => {
+    expect(resolve(user("top lane blind pick?")).intent)
+      .toEqual({ mode: "blind_pick", opponentId: null, position: "top" });
+  });
+
+  it("fills a missing lane from a follow-up", () => {
+    expect(resolve(user("铁男怎么打？"), assistant("你打哪条路？"), user("上路")).intent)
+      .toEqual({ mode: "counter", opponentId: 82, position: "top" });
+  });
+
+  it("keeps the topic and switches only what the follow-up changes", () => {
+    const history = [user("上路铁男怎么打？"), assistant("…")];
+    expect(resolve(...history, user("那中路呢？")).intent)
+      .toEqual({ mode: "counter", opponentId: 82, position: "mid" });
+    expect(resolve(...history, user("那剑魔呢？")).intent)
+      .toEqual({ mode: "counter", opponentId: 266, position: "top" });
+    expect(resolve(...history, user("那盲选呢？")).intent)
+      .toEqual({ mode: "blind_pick", opponentId: null, position: "top" });
+  });
+
+  it("treats build, rune, and skill questions as out of scope without an LLM", () => {
+    expect(resolve(user("what should I build on Garen?"))).toEqual({
+      intent: { mode: "other", opponentId: null, position: null }, needsLlm: false,
+    });
+    expect(resolve(user("剑魔出装")).intent.mode).toBe("other");
+    expect(resolve(user("上路铁男怎么打，出装呢")).intent.mode).toBe("counter");
+  });
+
+  it("does not carry an out-of-scope topic into a follow-up", () => {
+    expect(resolve(user("盖伦出装"), assistant("…"), user("上路")).needsLlm).toBe(true);
+  });
+
+  it("asks the LLM when the message is unclear", () => {
+    expect(resolve(user("蒙多打剑魔")).needsLlm).toBe(true);
+    expect(resolve(user("电耗子怎么打")).needsLlm).toBe(true);
+    expect(resolve(user("hello")).needsLlm).toBe(true);
+  });
+
+  it("treats a counter question without a champion as a counter with a missing opponent", () => {
+    expect(resolve(user("上路被克制怎么办")).intent)
+      .toEqual({ mode: "counter", opponentId: null, position: "top" });
+  });
+});
+
+describe("findPlayerInMessages", () => {
+  it("reads a Riot ID with an uppercase region", () => {
+    expect(findPlayerInMessages([user("上路铁男 Tekindar666#8848 NA")]))
+      .toEqual({ game_name: "Tekindar666", tag_line: "8848", region: "NA" });
+  });
+
+  it("ignores lowercase words that look like regions", () => {
+    expect(findPlayerInMessages([user("help me, I am Faker#KR1")])).toBeNull();
+  });
+});
