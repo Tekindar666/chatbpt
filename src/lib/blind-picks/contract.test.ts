@@ -162,7 +162,9 @@ describe("mode routing and evidence", () => {
   });
 
   it("provides both policies without requiring an opponent for blind picks", () => {
-    const prompt = buildAgentPrompt({ message: "上路先手选什么？" }, "剑魔 → Aatrox");
+    const prompt = buildAgentPrompt({
+      messages: [{ role: "user", content: "上路先手选什么？" }],
+    }, "剑魔 → Aatrox");
     expect(prompt).toContain("counter_recommendations");
     expect(prompt).toContain("blind_pick_recommendations");
     expect(prompt).toContain("Do not ask for an enemy in this mode");
