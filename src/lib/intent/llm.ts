@@ -1,12 +1,12 @@
 import "server-only";
 import type { ChatMessage } from "../agent/contract";
 import type { Catalog } from "../champions/catalog";
-import { runQuickJson } from "../llm/codex";
+import { runQuickJson } from "../llm/openai";
 import { buildIntentPrompt, intentFromLlm, llmIntentSchema } from "./llm-intent";
 import type { Intent } from "./parse";
 
 // Intent parsing is on the critical path, so it uses fixed fast models rather than
-// the user's choice; measured at about 3–4 seconds through Codex.
+// the user's choice.
 const INTENT_MODELS = ["gpt-5.6-luna", "gpt-6-luna"] as const;
 
 export async function parseIntentWithLlm(

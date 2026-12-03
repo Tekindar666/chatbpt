@@ -1,42 +1,26 @@
-import { Codex } from "@openai/codex-sdk";
-import { completedOpggTools } from "@/lib/counters/result";
+import { z } from "zod";
 import { analysisRequestSchema, analysisResponseSchema } from "@/lib/analysis/contract";
 import { buildAnalysisPrompt } from "@/lib/analysis/prompt";
+import { runQuickJson } from "@/lib/llm/openai";
 import { DEFAULT_MODEL } from "@/lib/models";
+import { getProfileDetails } from "@/lib/opgg/api";
 
 export const runtime = "nodejs";
 
-const codex = new Codex({
-  config: {
-    mcp_servers: {
-      opgg: {
-        url: "https://mcp-api.op.gg/mcp",
-        enabled_tools: ["lol_get_summoner_profile"],
-      },
-    },
-  },
-});
+const analysisOutputSchema = z.strictObject({ analysis: z.string().min(1) });
 
 export async function POST(request: Request) {
   try {
     const { player, model = DEFAULT_MODEL, locale } = analysisRequestSchema.parse(
       await request.json(),
     );
-    const thread = codex.startThread({
-      model,
-      workingDirectory: process.cwd(),
-      sandboxMode: "read-only",
-      approvalPolicy: "never",
-      webSearchMode: "disabled",
-    });
-
-    const result = await thread.run(buildAnalysisPrompt(player, locale), { signal: request.signal });
-    if (!completedOpggTools(result.items).has("lol_get_summoner_profile")) {
-      throw new Error("Analysis requires a successful OP.GG profile call.");
-    }
-    return Response.json(analysisResponseSchema.parse({
-      analysis: result.finalResponse.trim(),
-    }));
+    const profile = await getProfileDetails(player, request.signal);
+    const { analysis } = await runQuickJson(
+      buildAnalysisPrompt(player, profile, locale),
+      analysisOutputSchema,
+      { models: [model], signal: request.signal, timeoutMs: 60_000 },
+    );
+    return Response.json(analysisResponseSchema.parse({ analysis: analysis.trim() }));
   } catch {
     return Response.json(
       {

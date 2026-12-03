@@ -42,6 +42,39 @@ export function getRankedPool(player: Player, signal?: AbortSignal): Promise<Poo
   });
 }
 
+/** Profile fields the player analysis reads. */
+const ANALYSIS_PROFILE_FIELDS = [
+  "data.summoner.{game_name,tagline,level}",
+  "data.summoner.league_stats[].{game_type,win,lose,is_hot_streak,is_veteran,is_fresh_blood,is_inactive}",
+  "data.summoner.league_stats[].tier_info.{tier,division,lp}",
+  "data.summoner.current_season_high_tiers.rank_entries[].game_type",
+  "data.summoner.current_season_high_tiers.rank_entries[].high_rank_info.{tier,division,lp}",
+  "data.summoner.previous_seasons[].season_id",
+  "data.summoner.previous_seasons[].tier_info.{tier,division,lp}",
+  "data.summoner.lp_histories[].{created_at,elo_point}",
+  "data.summoner.lp_histories[].tier_info.{tier,division,lp}",
+  "data.summoner.ladder_rank.{rank,total}",
+  "data.summoner.ranked_most_champions.{game_type,play,win,lose}",
+  "data.summoner.ranked_most_champions.my_champion_stats[].{champion_name,play,win,lose}",
+  "data.summoner.ranked_most_champions.my_champion_stats[].basic.{kill,death,assist,kill_participation,op_score}",
+];
+
+const summonerSchema = z.object({ data: z.object({ summoner: z.record(z.string(), z.unknown()) }) });
+
+/** The profile slice the player analysis is written from; it goes to the LLM as data. */
+export function getProfileDetails(player: Player, signal?: AbortSignal) {
+  const key = `details:${player.region}:${player.game_name.toLowerCase()}#${player.tag_line.toLowerCase()}`;
+  return cache.get(key, 5 * MINUTE, async () => {
+    const raw = await callOpgg("lol_get_summoner_profile", {
+      game_name: player.game_name,
+      tag_line: player.tag_line,
+      region: player.region,
+      desired_output_fields: ANALYSIS_PROFILE_FIELDS,
+    }, signal);
+    return summonerSchema.parse(raw).data.summoner;
+  });
+}
+
 export type Matchup = { id: number; play: number; win: number };
 export type Matchups = { strong: Matchup[]; weak: Matchup[]; lane: Matchup[] };
 

@@ -9,7 +9,7 @@ pnpm install
 pnpm dev
 ```
 
-Codex must be signed in (`codex login`) or have a valid `OPENAI_API_KEY` in `.env.local`. Codex runs as a local process, so deploy to Node.js, not an Edge runtime.
+Set `OPENAI_API_KEY` in `.env.local` (and in the Vercel project's environment variables). LLM calls go straight to the OpenAI Responses API with structured outputs (`src/lib/llm/openai.ts`) and bill to that key. Deploy to the Node.js runtime, not Edge.
 
 ## How a chat request works
 
@@ -31,7 +31,7 @@ flowchart LR
    - Build (`src/lib/picks/build.ts`): with an opponent, the matchup build from `lol_get_lane_matchup_guide`; otherwise the general build from `lol_get_champion_analysis`. Each piece (runes, spells, starter, boots, 3-item core, skill priority) is the most played option, not the highest win rate. Matchup core builds can have small samples, so the reply shows the core's games and win rate. A missing lane defaults to the champion's most played lane (`role_rate`), and the reply says so. OP.GG's matchup tip is English-only, so Chinese replies omit it. Builds skip the background summary. The server resolves OP.GG IDs to Data Dragon icon URLs; the contract only accepts URLs on that CDN, and an unknown ID or a Data Dragon outage just means no icon.
 4. **Reply**: templated text in the request's locale (`src/lib/picks/text.ts`), validated against `src/lib/agent/contract.ts`. The client then requests a 1–2 sentence summary from `/api/summary` using the selected model.
 
-Typical latency: 1–4 s, or milliseconds when cached; 4–8 s when the LLM parses intent. The summary arrives about 5 s later.
+Typical latency: 1–4 s, or milliseconds when cached, plus one LLM call when the LLM parses intent. The summary arrives a few seconds later. (Latencies were measured through Codex and should drop with direct API calls; not yet re-measured.)
 
 ## API
 
@@ -39,7 +39,7 @@ Typical latency: 1–4 s, or milliseconds when cached; 4–8 s when the LLM pars
 |---|---|---|
 | `POST /api/agent` | `{ messages, player?, model?, locale? }` | Counter, blind-pick, or build response |
 | `POST /api/summary` | `{ response, locale, model? }` | `{ summary }` |
-| `POST /api/analysis` | `{ player, model?, locale? }` | `{ analysis }` (Markdown) |
+| `POST /api/analysis` | `{ player, model?, locale? }` | `{ analysis }` (Markdown, written by one LLM call from the OP.GG profile fetched in code) |
 | `POST /api/warm` | `{ player }` | 204 |
 
 `messages` holds 1–10 `{ role, content }` items, ending with a user message. `player` is `{ game_name, tag_line, region }`; `region` is one of OP.GG's 18 region codes. `model` is one of the IDs in `src/lib/models.ts`. `locale` is `en` or `zh-CN`.
@@ -63,4 +63,4 @@ pnpm test:e2e:live  # one real request; uses OP.GG and model quota
 ## TODO
 
 - **The old agent code is unused:** `src/lib/agent/{prompt,run,result}.ts`, `src/lib/counters/{run,prompt}.ts`, `src/lib/blind-picks/prompt.ts`.
-- **Not ready for public traffic:** no auth or rate limits, and Codex writes a session log for every LLM call to `~/.codex/sessions` on the server.
+- **Not ready for public traffic:** no auth or rate limits in the app. The beta relies on Vercel Deployment Protection (All Deployments + a Shareable Link) and the OpenAI project's spending cap.

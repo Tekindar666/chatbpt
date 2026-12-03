@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { agentResponseSchema } from "@/lib/agent/contract";
 import { localeSchema } from "@/lib/i18n/locales";
-import { runQuickJson } from "@/lib/llm/codex";
+import { runQuickJson } from "@/lib/llm/openai";
 import { DEFAULT_MODEL, modelSchema } from "@/lib/models";
 import { buildSummaryPrompt } from "@/lib/summary/prompt";
 
