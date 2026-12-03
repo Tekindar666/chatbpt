@@ -1,29 +1,19 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { Codex } from "@openai/codex-sdk";
-import { counterRequestSchema } from "@/lib/counters/contract";
-import { buildAgentPrompt } from "@/lib/agent/prompt";
-import { runAgentTurn } from "@/lib/agent/run";
+import { agentRequestSchema } from "@/lib/agent/contract";
+import { getAliasSkill, getCatalog } from "@/lib/champions/load";
+import { parseIntentWithLlm } from "@/lib/intent/llm";
+import { getDifficulties, getLaneMeta, getMatchups, getRankedPool } from "@/lib/opgg/api";
+import { recommend, type RecommendDeps } from "@/lib/picks/recommend";
 
 export const runtime = "nodejs";
 
-const codex = new Codex({
-  config: {
-    mcp_servers: {
-      opgg: {
-        url: "https://mcp-api.op.gg/mcp",
-        enabled_tools: [
-          "lol_get_summoner_profile",
-          "lol_list_summoner_matches",
-          "lol_get_champion_analysis",
-          "lol_get_lane_matchup_guide",
-          "lol_list_lane_meta_champions",
-          "lol_list_champion_details",
-        ],
-      },
-    },
-  },
-});
+const deps: RecommendDeps = {
+  getRankedPool,
+  getMatchups,
+  getLaneMeta,
+  getDifficulties,
+  parseIntent: (request, signal) =>
+    parseIntentWithLlm(request.messages, getCatalog(), getAliasSkill(), signal),
+};
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -33,28 +23,27 @@ export async function POST(request: Request) {
     return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
   }
 
-  const parsed = counterRequestSchema.safeParse(body);
+  const parsed = agentRequestSchema.safeParse(body);
   if (!parsed.success) {
-    return Response.json({ error: "Expected a non-empty message and optional player identity." }, { status: 400 });
+    return Response.json(
+      {
+        error: "Expected 1-10 messages ending with a user message, optional player identity, and a supported model.",
+      },
+      { status: 400 },
+    );
   }
 
   try {
-    const aliases = await readFile(path.join(
-      process.cwd(), ".agents/skills/chinese-champion-aliases/SKILL.md",
-    ), "utf8");
-    const thread = codex.startThread({
-      workingDirectory: process.cwd(),
-      sandboxMode: "read-only",
-      approvalPolicy: "never",
-      webSearchMode: "disabled",
+    const { response, timings } = await recommend(parsed.data, deps, getCatalog(), request.signal);
+    return Response.json(response, {
+      headers: {
+        "Server-Timing": `intent;dur=${timings.intent};desc="${timings.llm ? "llm" : "rules"}", data;dur=${timings.data}`,
+      },
     });
-    const result = await runAgentTurn(
-      thread, buildAgentPrompt(parsed.data, aliases), request.signal,
-    );
-    return Response.json(result);
   } catch {
-    return Response.json({
-      error: "Could not produce validated recommendations. Please retry.",
-    }, { status: 502 });
+    return Response.json(
+      { error: "Could not produce validated recommendations. Please retry." },
+      { status: 502 },
+    );
   }
 }
