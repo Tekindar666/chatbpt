@@ -35,39 +35,46 @@ describe("parseMessage", () => {
 describe("resolveIntent", () => {
   it("resolves a direct counter question", () => {
     expect(resolve(user("上路铁男怎么打？"))).toEqual({
-      intent: { mode: "counter", opponentId: 82, position: "top" }, needsLlm: false,
+      intent: { mode: "counter", championId: null, opponentId: 82, position: "top" }, needsLlm: false,
     });
   });
 
   it("resolves blind picks without an opponent", () => {
     expect(resolve(user("top lane blind pick?")).intent)
-      .toEqual({ mode: "blind_pick", opponentId: null, position: "top" });
+      .toEqual({ mode: "blind_pick", championId: null, opponentId: null, position: "top" });
   });
 
   it("fills a missing lane from a follow-up", () => {
     expect(resolve(user("铁男怎么打？"), assistant("你打哪条路？"), user("上路")).intent)
-      .toEqual({ mode: "counter", opponentId: 82, position: "top" });
+      .toEqual({ mode: "counter", championId: null, opponentId: 82, position: "top" });
   });
 
   it("keeps the topic and switches only what the follow-up changes", () => {
     const history = [user("上路铁男怎么打？"), assistant("…")];
     expect(resolve(...history, user("那中路呢？")).intent)
-      .toEqual({ mode: "counter", opponentId: 82, position: "mid" });
+      .toEqual({ mode: "counter", championId: null, opponentId: 82, position: "mid" });
     expect(resolve(...history, user("那剑魔呢？")).intent)
-      .toEqual({ mode: "counter", opponentId: 266, position: "top" });
+      .toEqual({ mode: "counter", championId: null, opponentId: 266, position: "top" });
     expect(resolve(...history, user("那盲选呢？")).intent)
-      .toEqual({ mode: "blind_pick", opponentId: null, position: "top" });
+      .toEqual({ mode: "blind_pick", championId: null, opponentId: null, position: "top" });
   });
 
-  it("treats build, rune, and skill questions as out of scope without an LLM", () => {
-    expect(resolve(user("what should I build on Garen?"))).toEqual({
-      intent: { mode: "other", opponentId: null, position: null }, needsLlm: false,
-    });
-    expect(resolve(user("剑魔出装")).intent.mode).toBe("other");
-    expect(resolve(user("上路铁男怎么打，出装呢")).intent.mode).toBe("counter");
+  it("sends every build question to the LLM", () => {
+    for (const text of ["what should I build on Garen?", "剑魔出装", "上路铁男怎么打，出装呢", "sylas runes", "我选剑魔，加点呢"]) {
+      expect(resolve(user(text))).toEqual({
+        intent: { mode: null, championId: null, opponentId: null, position: text.includes("上路") ? "top" : null },
+        needsLlm: true,
+      });
+    }
+    expect(resolve(user("上路打奥拉夫"), assistant("…"), user("我选剑魔，出装呢？")).needsLlm).toBe(true);
   });
 
-  it("does not carry an out-of-scope topic into a follow-up", () => {
+  it("keeps skill tips and combos out of scope without an LLM", () => {
+    expect(resolve(user("剑魔连招")).intent.mode).toBe("other");
+    expect(resolve(user("Garen skills guide")).intent.mode).toBe("other");
+  });
+
+  it("does not use a build question's champion as a later opponent", () => {
     expect(resolve(user("盖伦出装"), assistant("…"), user("上路")).needsLlm).toBe(true);
   });
 
@@ -79,7 +86,7 @@ describe("resolveIntent", () => {
 
   it("treats a counter question without a champion as a counter with a missing opponent", () => {
     expect(resolve(user("上路被克制怎么办")).intent)
-      .toEqual({ mode: "counter", opponentId: null, position: "top" });
+      .toEqual({ mode: "counter", championId: null, opponentId: null, position: "top" });
   });
 });
 

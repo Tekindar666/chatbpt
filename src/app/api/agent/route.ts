@@ -1,7 +1,9 @@
 import { agentRequestSchema } from "@/lib/agent/contract";
 import { getAliasSkill, getCatalog } from "@/lib/champions/load";
 import { parseIntentWithLlm } from "@/lib/intent/llm";
-import { getDifficulties, getLaneMatchups, getLaneMeta, getMatchups, getRankedPool } from "@/lib/opgg/api";
+import {
+  getBuild, getDifficulties, getLaneMatchups, getLaneMeta, getMainPositions, getMatchups, getRankedPool,
+} from "@/lib/opgg/api";
 import { recommend, type RecommendDeps } from "@/lib/picks/recommend";
 
 export const runtime = "nodejs";
@@ -12,6 +14,8 @@ const deps: RecommendDeps = {
   getLaneMatchups,
   getLaneMeta,
   getDifficulties,
+  getMainPositions,
+  getBuild,
   parseIntent: (request, signal) =>
     parseIntentWithLlm(request.messages, getCatalog(), getAliasSkill(), signal),
 };

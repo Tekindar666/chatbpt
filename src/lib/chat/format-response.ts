@@ -1,12 +1,13 @@
 import type { CounterResponse } from "../counters/contract";
 import type { BlindPickResponse } from "../blind-picks/contract";
+import type { BuildResponse } from "../builds/contract";
 import type { Locale } from "../i18n/locales";
 import { messages } from "../i18n/messages";
 
 type Champion = { english_name: string; display_name: string };
 
 export function formatResponse(
-  response: CounterResponse | BlindPickResponse,
+  response: CounterResponse | BlindPickResponse | BuildResponse,
   locale: Locale,
 ): string {
   const t = messages[locale].reply;
@@ -16,6 +17,44 @@ export function formatResponse(
   const count = (value: number) => value.toLocaleString(locale);
   const percent = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 1 });
   const sections = [response.message];
+  const notes = () => response.limitations.length
+    ? [`_${response.limitations.join(t.sentenceSeparator)}_`]
+    : [];
+
+  if (response.type === "build_recommendation") {
+    const { build, champion, opponent } = response;
+    if (build && champion) {
+      const b = t.build;
+      const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(b.separator) || null;
+      const stack = (names: string[]) => {
+        const copies = new Map<string, number>();
+        for (const item of names) copies.set(item, (copies.get(item) ?? 0) + 1);
+        return [...copies].map(([item, n]) => n > 1 ? `${n}× ${item}` : item).join(" + ");
+      };
+      const advantage = build.lane_advantage === "champion" ? champion
+        : build.lane_advantage === "opponent" ? opponent : null;
+      const { runes, spells, starter, skill_priority: skills, core, boots } = build;
+      const lines = [
+        join(
+          advantage ? b.advantage(name(advantage)) : null,
+          build.play_style ? b.playStyle(b.styles[build.play_style] ?? build.play_style) : null,
+        ),
+        runes ? b.runes(runes.primary.join(" · "), runes.secondary.join(" · ")) : null,
+        join(
+          spells ? b.spells(spells.names.join(" + ")) : null,
+          starter ? b.starter(stack(starter.names)) : null,
+          skills ? b.skills(skills.names.join(" > ")) : null,
+        ),
+        join(
+          core ? b.core(core.names.join(" → "), count(core.games), percent(core.win_rate)) : null,
+          boots ? b.boots(boots.names.join(" + ")) : null,
+        ),
+        build.tip ? b.tip(build.tip) : null,
+      ].filter((line): line is string => line !== null);
+      sections.push(lines.map((line) => `- ${line}`).join("\n"));
+    }
+    return [...sections, ...notes()].join("\n\n");
+  }
 
   if (response.type === "counter_recommendations") {
     const opponent = response.opponent ? name(response.opponent) : "";
@@ -29,8 +68,7 @@ export function formatResponse(
     if (counters.length) {
       sections.push(`${pool.length ? t.otherCounters : t.counters}${counters.join(t.listSeparator)}`);
     }
-    if (response.limitations.length) sections.push(`_${response.limitations.join(t.sentenceSeparator)}_`);
-    return sections.join("\n\n");
+    return [...sections, ...notes()].join("\n\n");
   }
 
   for (const pick of response.recommendations) {

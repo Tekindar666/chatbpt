@@ -1,6 +1,6 @@
 # chatbpt
 
-League of Legends counter and blind-pick recommendations from OP.GG data, with a stateless Next.js chat UI, a saved player profile, English and Simplified Chinese.
+League of Legends counter picks, blind picks, and builds from OP.GG data, with a stateless Next.js chat UI, a saved player profile, English and Simplified Chinese.
 
 ## Run
 
@@ -22,12 +22,13 @@ flowchart LR
   UI -.->|background| S[LLM summary]
 ```
 
-1. **Intent** (`src/lib/intent/`): rules resolve mode (counter or blind pick), opponent, and lane from the alias table in `.agents/skills/chinese-champion-aliases/SKILL.md`. Follow-ups fill missing details from earlier user messages. Unclear messages go to `gpt-5.6-luna`, falling back to `gpt-6-luna`.
+1. **Intent** (`src/lib/intent/`): rules resolve mode (counter or blind pick), opponent, and lane from the alias table in `.agents/skills/chinese-champion-aliases/SKILL.md`. Follow-ups fill missing details from earlier user messages. Unclear messages, and every build question (出装, 符文, 加点, build, runes…), go to `gpt-5.6-luna`, falling back to `gpt-6-luna`. For builds the LLM tells the user's champion apart from the opponent using the conversation, so "我选剑魔，出装呢？" after a counter list means Aatrox against that opponent.
 2. **Data** (`src/lib/opgg/`): one shared OP.GG MCP connection, a parser for OP.GG's text format, zod-checked responses, and an in-memory cache: lane lists and matchup lists for 6 h, difficulty for 24 h, profiles for 5 min. The chat page preloads the saved profile through `/api/warm`.
 3. **Ranking** (`src/lib/picks/`): plain functions, unit-tested with fake data.
    - Counter: uses the opponent's full lane matchup list (~60 champions) from the undocumented `data.counters` field of `lol_get_lane_matchup_guide`. If that fails, it falls back to the 3-per-list counters from `lol_get_champion_analysis` and says so. Only champions on OP.GG's lane list that win the matchup (> 50%) count. Pool picks come first: up to 2 of the player's ranked champions, most personal games first. Then up to 4 statistical counters by win rate. With no winning pool champion, the reply suggests asking for a blind pick instead. If the lane list fails to load, the lane check is skipped and the reply says so.
    - Blind pick: the pool pick is the highest personal win rate among pool champions on OP.GG's lane list. The accessible pick is the highest lane win rate with OP.GG difficulty ≤ 5. Each pick suggests banning its worst returned counter below 50%.
    - Ties break by larger sample, then lower champion ID. If one champion wins both categories, it appears once.
+   - Build (`src/lib/picks/build.ts`): with an opponent, the matchup build from `lol_get_lane_matchup_guide`; otherwise the general build from `lol_get_champion_analysis`. Each piece (runes, spells, starter, boots, 3-item core, skill priority) is the most played option, not the highest win rate. Matchup core builds can have small samples, so the reply shows the core's games and win rate. A missing lane defaults to the champion's most played lane (`role_rate`), and the reply says so. OP.GG's matchup tip is English-only, so Chinese replies omit it. Builds skip the background summary.
 4. **Reply**: templated text in the request's locale (`src/lib/picks/text.ts`), validated against `src/lib/agent/contract.ts`. The client then requests a 1–2 sentence summary from `/api/summary` using the selected model.
 
 Typical latency: 1–4 s, or milliseconds when cached; 4–8 s when the LLM parses intent. The summary arrives about 5 s later.
@@ -36,7 +37,7 @@ Typical latency: 1–4 s, or milliseconds when cached; 4–8 s when the LLM pars
 
 | Route | Body | Returns |
 |---|---|---|
-| `POST /api/agent` | `{ messages, player?, model?, locale? }` | Counter or blind-pick response |
+| `POST /api/agent` | `{ messages, player?, model?, locale? }` | Counter, blind-pick, or build response |
 | `POST /api/summary` | `{ response, locale, model? }` | `{ summary }` |
 | `POST /api/analysis` | `{ player, model?, locale? }` | `{ analysis }` (Markdown) |
 | `POST /api/warm` | `{ player }` | 204 |

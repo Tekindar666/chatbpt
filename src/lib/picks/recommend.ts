@@ -2,11 +2,13 @@ import type { AgentRequest } from "../agent/contract";
 import { agentResponseSchema } from "../agent/contract";
 import type { Player } from "../analysis/contract";
 import type { BlindPickResponse } from "../blind-picks/contract";
+import type { BuildResponse } from "../builds/contract";
 import { findByName, type Catalog, type Champion } from "../champions/catalog";
 import type { CounterResponse } from "../counters/contract";
 import type { Locale } from "../i18n/locales";
 import { findPlayerInMessages, resolveIntent, type Intent } from "../intent/parse";
-import type { LaneEntry, Matchup, Matchups, PoolEntry, Position } from "../opgg/api";
+import type { BuildData, LaneEntry, Matchup, Matchups, PoolEntry, Position } from "../opgg/api";
+import { mainPosition, selectBuild } from "./build";
 import {
   MAX_EASY_DIFFICULTY, accessiblePick, allMatchups, blindPoolPick, chooseBan, matchupsInto, poolPicks,
   rankLane, statisticalCounters, type Evidence, type RankedLaneEntry,
@@ -19,10 +21,13 @@ export type RecommendDeps = {
   getLaneMatchups: (championKey: string, position: Position, signal?: AbortSignal) => Promise<Matchup[]>;
   getLaneMeta: (position: Position, signal?: AbortSignal) => Promise<LaneEntry[]>;
   getDifficulties: (championKeys: string[], signal?: AbortSignal) => Promise<Map<number, number>>;
+  getMainPositions: (signal?: AbortSignal) => Promise<Map<string, Position>>;
+  getBuild: (championKey: string, position: Position, opponentKey: string | null, locale: Locale,
+    signal?: AbortSignal) => Promise<BuildData>;
   parseIntent: (request: AgentRequest, signal?: AbortSignal) => Promise<Intent>;
 };
 
-export type AgentResult = CounterResponse | BlindPickResponse;
+export type AgentResult = CounterResponse | BlindPickResponse | BuildResponse;
 export type Timings = { intent: number; data: number; llm: boolean };
 
 type Settled<T> = { ok: true; value: T } | { ok: false };
@@ -48,7 +53,7 @@ export async function recommend(
   let intent = resolved.intent;
   if (needsLlm) {
     const parsed = await settle(deps.parseIntent(request, signal));
-    intent = parsed.ok ? parsed.value : { mode: "other", opponentId: null, position: null };
+    intent = parsed.ok ? parsed.value : { mode: "other", championId: null, opponentId: null, position: null };
   }
   const intentDone = Date.now();
 
@@ -91,6 +96,7 @@ async function answer(
   signal?: AbortSignal,
 ): Promise<AgentResult> {
   const { t } = context;
+  if (intent.mode === "build") return build(intent, context, deps, signal);
   if (intent.mode !== "counter" && intent.mode !== "blind_pick") {
     return counterClarification(t.ask.other, null, intent.position);
   }
@@ -321,4 +327,66 @@ async function blind(
     recommendations.length ? t.message.blind(lane) : t.message.insufficient,
     limitations,
   );
+}
+
+function buildResponse(
+  status: BuildResponse["status"],
+  fields: Pick<BuildResponse, "champion" | "opponent" | "position" | "message">,
+  result: BuildResponse["build"] = null,
+  limitations: string[] = [],
+): BuildResponse {
+  return { type: "build_recommendation", status, ...fields, build: result, limitations };
+}
+
+async function build(
+  intent: Intent,
+  context: ReplyContext,
+  deps: RecommendDeps,
+  signal?: AbortSignal,
+): Promise<BuildResponse> {
+  const { t, locale, catalog } = context;
+  const opponent = intent.opponentId !== null ? context.champion(intent.opponentId) : null;
+  const opponentSummary = opponent ? context.summary(opponent.id) : null;
+  if (intent.championId === null) {
+    return buildResponse("needs_clarification", {
+      champion: null, opponent: opponentSummary, position: intent.position, message: t.ask.champion,
+    });
+  }
+  const champion = context.champion(intent.championId);
+  const name = context.label(champion);
+
+  let position = intent.position;
+  if (!position) {
+    const main = await settle(deps.getMainPositions(signal));
+    position = main.ok ? mainPosition(main.value, champion.id, catalog) : null;
+  }
+  const fields = { champion: context.summary(champion.id), opponent: opponentSummary, position };
+  if (!position) return buildResponse("needs_clarification", { ...fields, message: t.ask.lane });
+  const lane = t.lanes[position];
+
+  const general = () => settle(deps.getBuild(champion.opggKey, position, null, locale, signal));
+  let data = opponent
+    ? await settle(deps.getBuild(champion.opggKey, position, opponent.opggKey, locale, signal))
+    : await general();
+  const matchupFailed = opponent !== null && !data.ok;
+  if (matchupFailed) data = await general();
+
+  // OP.GG only writes matchup tips in English.
+  const selected = data.ok ? selectBuild(data.value, locale === "en") : null;
+  const usable = selected && (selected.core || selected.runes);
+  const shownOpponent = opponent && !matchupFailed ? opponentSummary : null;
+  const limitations = [
+    ...(!intent.position ? [t.limit.mainLane(name, lane)] : []),
+    ...(matchupFailed ? [t.limit.matchupBuildFailed(context.label(opponent))] : []),
+    ...(!opponent ? [t.limit.generalBuild] : []),
+    t.limit.buildSample,
+  ];
+  if (!usable) {
+    return buildResponse("insufficient_data", { ...fields, message: t.message.insufficient }, null, limitations);
+  }
+  return buildResponse("ok", {
+    ...fields,
+    opponent: shownOpponent,
+    message: t.message.build(name, shownOpponent ? context.label(opponent!) : null, lane),
+  }, selected, limitations);
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { BuildResponse } from "../builds/contract";
 import type { CounterResponse } from "../counters/contract";
 import { formatResponse } from "./format-response";
 
@@ -58,5 +59,63 @@ describe("formatResponse", () => {
     expect(text).toContain("你的英雄池：**悟空 (Wukong)**，对铁男 (Mordekaiser)胜率 51.9%，共 347 场（你有 6 场排位）；");
     expect(text).toContain("其他克制英雄：**狼人 (Warwick)** 55.7%（1,000 场）");
     expect(text).toContain("_First note.Second note._");
+  });
+});
+
+const build: BuildResponse = {
+  type: "build_recommendation",
+  status: "ok",
+  champion: { id: 266, english_name: "Aatrox", display_name: "亚托克斯" },
+  opponent: { id: 2, english_name: "Olaf", display_name: "奥拉夫" },
+  position: "top",
+  build: {
+    runes: {
+      primary_tree: "Precision", primary: ["Conqueror", "Triumph", "Legend: Haste", "Last Stand"],
+      secondary_tree: "Resolve", secondary: ["Revitalize", "Bone Plating"], games: 928, win_rate: 51.94,
+    },
+    spells: { names: ["Flash", "Ignite"], games: 1883, win_rate: 51.41 },
+    starter: { names: ["Doran's Blade", "Health Potion", "Health Potion"], games: 1660, win_rate: 51.02 },
+    boots: { names: ["Plated Steelcaps"], games: 1933, win_rate: 50.75 },
+    core: { names: ["Eclipse", "Sundered Sky", "Death's Dance"], games: 119, win_rate: 57.14 },
+    skill_priority: { names: ["Q", "E", "W"], games: 1751, win_rate: 54.88 },
+    lane_advantage: "champion",
+    play_style: "aggressive",
+    tip: "Respect Olaf's R.",
+  },
+  message: "Aatrox build against Olaf in top:",
+  limitations: ["Builds are the most played choices in OP.GG ranked games."],
+};
+
+describe("formatResponse for builds", () => {
+  it("lists the build in short lines", () => {
+    expect(formatResponse(build, "en")).toBe([
+      "Aatrox build against Olaf in top:",
+      [
+        "- Lane advantage: Aatrox · Play style: aggressive",
+        "- Runes: Conqueror · Triumph · Legend: Haste · Last Stand / Revitalize · Bone Plating",
+        "- Spells: Flash + Ignite · Start: Doran's Blade + 2× Health Potion · Skills: Q > E > W",
+        "- Items: Eclipse → Sundered Sky → Death's Dance (119 games, 57.1% win) · Boots: Plated Steelcaps",
+        "- Tip: Respect Olaf's R.",
+      ].join("\n"),
+      "_Builds are the most played choices in OP.GG ranked games._",
+    ].join("\n\n"));
+  });
+
+  it("skips missing pieces and translates labels", () => {
+    const partial: BuildResponse = {
+      ...build,
+      opponent: null,
+      build: { ...build.build!, starter: null, spells: null, lane_advantage: null, play_style: null, tip: null },
+    };
+    const text = formatResponse(partial, "zh-CN");
+    expect(text).toContain("- 加点：Q > E > W\n");
+    expect(text).toContain("- 核心装：Eclipse → Sundered Sky → Death's Dance（119 场，胜率 57.1%） · 鞋子：Plated Steelcaps");
+    expect(text).not.toContain("对线优势");
+  });
+
+  it("shows only the question when clarifying", () => {
+    const ask: BuildResponse = { ...build, status: "needs_clarification", build: null, limitations: [],
+      message: "Which champion are you playing?" };
+    expect(formatResponse(ask, "en")).toBe("Which champion are you playing?");
   });
 });

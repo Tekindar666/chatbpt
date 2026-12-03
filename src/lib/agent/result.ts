@@ -7,6 +7,9 @@ export function parseAgentResult(finalResponse: string, items: ThreadItem[]) {
   if (response.type === "counter_recommendations") {
     return parseCounterResult(finalResponse, items);
   }
+  if (response.type === "build_recommendation") {
+    throw new Error("The legacy agent does not produce builds.");
+  }
 
   if (response.status === "ok") {
     const completed = completedOpggTools(items);

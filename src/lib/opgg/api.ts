@@ -1,8 +1,10 @@
 import "server-only";
 import { z } from "zod";
 import type { Player } from "../analysis/contract";
+import type { Locale } from "../i18n/locales";
 import { TtlCache } from "./cache";
 import { callOpgg } from "./client";
+import { spellName } from "./spells";
 
 export type Position = "top" | "jungle" | "mid" | "adc" | "support";
 
@@ -146,4 +148,129 @@ export async function getDifficulties(championKeys: string[], signal?: AbortSign
     return detailsSchema.parse(raw).data.champions;
   });
   return new Map((await loaded).map((champion) => [champion.id, champion.info.difficulty]));
+}
+
+const POSITIONS: Position[] = ["top", "jungle", "mid", "adc", "support"];
+
+const roleSchema = z.object({
+  data: z.object({
+    positions: z.record(z.string(), list(z.object({ champion: z.string(), role_rate: z.number() }))),
+  }),
+});
+
+/** Each champion's most played lane, keyed by OP.GG's English champion name. */
+export function getMainPositions(signal?: AbortSignal) {
+  return cache.get("main-positions", 6 * HOUR, async (): Promise<Map<string, Position>> => {
+    const raw = await callOpgg("lol_list_lane_meta_champions", {
+      position: "all",
+      desired_output_fields: POSITIONS.map((position) => `data.positions.${position}[].{champion,role_rate}`),
+    }, signal);
+    const positions = roleSchema.parse(raw).data.positions;
+    const best = new Map<string, { position: Position; rate: number }>();
+    for (const position of POSITIONS) {
+      for (const entry of positions[position] ?? []) {
+        const seen = best.get(entry.champion);
+        if (!seen || entry.role_rate > seen.rate) best.set(entry.champion, { position, rate: entry.role_rate });
+      }
+    }
+    return new Map([...best].map(([name, { position }]) => [name, position]));
+  });
+}
+
+export type BuildOption = { names: string[]; play: number; win: number };
+export type RuneOption = BuildOption & { primaryTree: string; secondaryTree: string; secondary: string[] };
+export type BuildData = {
+  runes: RuneOption[];
+  spells: BuildOption[];
+  starters: BuildOption[];
+  boots: BuildOption[];
+  cores: BuildOption[];
+  skills: BuildOption[];
+  matchup: { advantage: "champion" | "opponent" | null; playStyle: string | null; tip: string | null } | null;
+};
+
+const OPGG_LANGS: Record<Locale, string> = { en: "en_US", "zh-CN": "zh_CN" };
+
+/** The matchup guide returns lists; the general analysis returns only the top entry. */
+const oneOrMany = <T extends z.ZodType>(item: T) =>
+  z.union([z.array(item), item.transform((value) => [value])])
+    .nullish()
+    .transform((items): z.output<T>[] => items ?? []);
+
+const played = { play: z.number(), win: z.number() };
+const itemsEntry = z.object({ ids_names: z.array(z.string()), ...played });
+
+const buildSchema = z.object({
+  my_champion: z.string().nullish(),
+  opponent_champion: z.string().nullish(),
+  data: z.object({
+    runes: oneOrMany(z.object({
+      primary_page_name: z.string(),
+      primary_rune_names: z.array(z.string()),
+      secondary_page_name: z.string(),
+      secondary_rune_names: z.array(z.string()),
+      ...played,
+    })),
+    summoner_spells: oneOrMany(z.object({ ids_names: z.array(z.union([z.string(), z.number()])), ...played })),
+    starter_items: oneOrMany(itemsEntry),
+    boots: oneOrMany(itemsEntry),
+    core_items: oneOrMany(itemsEntry),
+    skill_masteries: oneOrMany(z.object({ ids: z.array(z.string()), ...played })),
+    lane_advantage_champion: z.string().nullish(),
+    recommended_play_style: z.string().nullish(),
+    opponent_champion_tip: z.string().nullish(),
+  }),
+});
+
+const GENERAL_BUILD_FIELDS = [
+  "data.runes.{primary_page_name,primary_rune_names[],secondary_page_name,secondary_rune_names[],play,win}",
+  "data.summoner_spells.{ids_names[],play,win}",
+  "data.starter_items.{ids_names[],play,win}",
+  "data.boots.{ids_names[],play,win}",
+  "data.core_items.{ids_names[],play,win}",
+  "data.skill_masteries.{ids[],play,win}",
+];
+
+/** Build for the champion in a lane: against the opponent when given, otherwise the general build. */
+export function getBuild(
+  championKey: string,
+  position: Position,
+  opponentKey: string | null,
+  locale: Locale,
+  signal?: AbortSignal,
+) {
+  const key = `build:${championKey}:${position}:${opponentKey ?? "-"}:${locale}`;
+  return cache.get(key, 6 * HOUR, async (): Promise<BuildData> => {
+    const lang = OPGG_LANGS[locale];
+    const raw = opponentKey
+      ? await callOpgg("lol_get_lane_matchup_guide", {
+        my_champion: championKey, opponent_champion: opponentKey, position, lang,
+      }, signal)
+      : await callOpgg("lol_get_champion_analysis", {
+        champion: championKey, position, game_mode: "ranked", lang, desired_output_fields: GENERAL_BUILD_FIELDS,
+      }, signal);
+    const { my_champion: mine, opponent_champion: theirs, data } = buildSchema.parse(raw);
+    const items = (entry: z.infer<typeof itemsEntry>) => ({ names: entry.ids_names, play: entry.play, win: entry.win });
+    const advantage = data.lane_advantage_champion;
+    return {
+      runes: data.runes.map((entry) => ({
+        names: entry.primary_rune_names, primaryTree: entry.primary_page_name,
+        secondary: entry.secondary_rune_names, secondaryTree: entry.secondary_page_name,
+        play: entry.play, win: entry.win,
+      })),
+      spells: data.summoner_spells.map((entry) => ({
+        names: entry.ids_names.map((name) => typeof name === "number" ? spellName(name, locale) : name),
+        play: entry.play, win: entry.win,
+      })),
+      starters: data.starter_items.map(items),
+      boots: data.boots.map(items),
+      cores: data.core_items.map(items),
+      skills: data.skill_masteries.map((entry) => ({ names: entry.ids, play: entry.play, win: entry.win })),
+      matchup: opponentKey ? {
+        advantage: advantage && advantage === mine ? "champion" : advantage && advantage === theirs ? "opponent" : null,
+        playStyle: data.recommended_play_style ?? null,
+        tip: data.opponent_champion_tip ?? null,
+      } : null,
+    };
+  });
 }

@@ -89,7 +89,7 @@ export default function Home() {
       const result = agentResponseSchema.safeParse(await response.json());
       if (!result.success) throw new Error(t.chat.errors.invalidReply);
       const id = nextId.current++;
-      const summarize = result.data.status === "ok";
+      const summarize = result.data.status === "ok" && result.data.type !== "build_recommendation";
       setMessages((current) => [...current, {
         id,
         role: "assistant",

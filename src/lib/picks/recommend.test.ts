@@ -3,8 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentRequest } from "../agent/contract";
 import type { BlindPickResponse } from "../blind-picks/contract";
 import { parseCatalog } from "../champions/catalog";
+import type { BuildResponse } from "../builds/contract";
 import type { CounterResponse } from "../counters/contract";
-import type { Matchup, Matchups } from "../opgg/api";
+import type { Locale } from "../i18n/locales";
+import type { Intent } from "../intent/parse";
+import type { BuildData, Matchup, Matchups } from "../opgg/api";
 import { recommend, type RecommendDeps } from "./recommend";
 
 const catalog = parseCatalog(readFileSync(".agents/skills/chinese-champion-aliases/SKILL.md", "utf8"));
@@ -12,7 +15,18 @@ const player = { game_name: "Tekindar666", tag_line: "8848", region: "NA" as con
 const none: Matchups = { strong: [], weak: [], lane: [] };
 
 const MORDE = 82, AATROX = 266, ANIVIA = 34, SINGED = 27, JAYCE = 126, GAREN = 86, DARIUS = 122,
-  TEEMO = 17, WUKONG = 62, KENNEN = 85;
+  TEEMO = 17, WUKONG = 62, KENNEN = 85, OLAF = 2;
+
+const buildData = (matchup: boolean): BuildData => ({
+  runes: [{ names: ["Conqueror"], primaryTree: "Precision", secondary: ["Bone Plating"], secondaryTree: "Resolve",
+    play: 900, win: 470 }],
+  spells: [{ names: ["Flash", "Ignite"], play: 1800, win: 900 }],
+  starters: [],
+  boots: [{ names: ["Plated Steelcaps"], play: 1900, win: 980 }],
+  cores: [{ names: ["Eclipse", "Sundered Sky", "Death's Dance"], play: 119, win: 68 }],
+  skills: [{ names: ["Q", "E", "W"], play: 1700, win: 950 }],
+  matchup: matchup ? { advantage: "champion", playStyle: "aggressive", tip: "Respect Olaf's R." } : null,
+});
 
 function deps(overrides: Partial<RecommendDeps> = {}): RecommendDeps {
   const matchups: Record<string, Matchups> = {
@@ -45,7 +59,9 @@ function deps(overrides: Partial<RecommendDeps> = {}): RecommendDeps {
       { name: "Jayce", play: 1000, win: 480, isRip: false },
     ]),
     getDifficulties: vi.fn(async () => new Map([[TEEMO, 6], [GAREN, 5], [DARIUS, 2], [WUKONG, 5]])),
-    parseIntent: vi.fn(async () => ({ mode: "other" as const, opponentId: null, position: null })),
+    getMainPositions: vi.fn(async () => new Map([["Aatrox", "top" as const], ["Sylas", "mid" as const]])),
+    getBuild: vi.fn(async (_key: string, _position: string, opponentKey: string | null) => buildData(opponentKey !== null)),
+    parseIntent: vi.fn(async (): Promise<Intent> => ({ mode: "other", championId: null, opponentId: null, position: null })),
     ...overrides,
   };
 }
@@ -152,10 +168,74 @@ describe("blind-pick recommendations", () => {
   });
 });
 
+describe("build recommendations", () => {
+  const buildIntent = (intent: Partial<Intent>) => vi.fn(async (): Promise<Intent> =>
+    ({ mode: "build", championId: AATROX, opponentId: OLAF, position: "top", ...intent }));
+  const buildFor = async (intent: Partial<Intent>, overrides: Partial<RecommendDeps> = {}, locale: Locale = "en") => {
+    const d = deps({ parseIntent: buildIntent(intent), ...overrides });
+    const { response } = await recommend(ask("我选剑魔，出装呢？", { locale }), d, catalog);
+    return { d, build: response as BuildResponse };
+  };
+
+  it("returns the matchup build against the opponent", async () => {
+    const { d, build } = await buildFor({});
+    expect(d.getBuild).toHaveBeenCalledWith("AATROX", "top", "OLAF", "en", undefined);
+    expect(d.getMainPositions).not.toHaveBeenCalled();
+    expect(build).toMatchObject({
+      status: "ok", champion: { id: AATROX }, opponent: { id: OLAF }, position: "top",
+      message: "Aatrox build against Olaf in top:",
+      build: { core: { names: ["Eclipse", "Sundered Sky", "Death's Dance"], games: 119 }, lane_advantage: "champion",
+        tip: "Respect Olaf's R." },
+    });
+  });
+
+  it("drops OP.GG's English-only tip from Chinese replies", async () => {
+    const { build } = await buildFor({}, {}, "zh-CN");
+    expect(build.build?.tip).toBeNull();
+    expect(build.build?.play_style).toBe("aggressive");
+  });
+
+  it("falls back to the general build in the champion's main lane", async () => {
+    const { d, build } = await buildFor({ opponentId: null, position: null });
+    expect(d.getBuild).toHaveBeenCalledWith("AATROX", "top", null, "en", undefined);
+    expect(build).toMatchObject({ status: "ok", opponent: null, position: "top", message: "Aatrox build for top:" });
+    expect(build.limitations).toEqual(expect.arrayContaining([
+      "Showing top, Aatrox's most played lane. Say so if you play another lane.",
+      "This is the general build, not specific to a matchup.",
+    ]));
+  });
+
+  it("uses the general build, and says so, when the matchup build fails", async () => {
+    const getBuild = vi.fn(async (_key: string, _position: string, opponentKey: string | null) => {
+      if (opponentKey) throw new Error("down");
+      return buildData(false);
+    });
+    const { build } = await buildFor({}, { getBuild });
+    expect(build).toMatchObject({ status: "ok", opponent: null, build: { lane_advantage: null } });
+    expect(build.limitations).toContain("The build against Olaf couldn't be loaded, so this is the general build.");
+  });
+
+  it("asks which champion when the LLM can't tell", async () => {
+    const { d, build } = await buildFor({ championId: null });
+    expect(build).toMatchObject({ status: "needs_clarification", message: "Which champion are you playing?", build: null });
+    expect(d.getBuild).not.toHaveBeenCalled();
+  });
+
+  it("asks for the lane when the main lane is unknown", async () => {
+    const { build } = await buildFor({ position: null }, { getMainPositions: vi.fn(async () => new Map()) });
+    expect(build).toMatchObject({ status: "needs_clarification", message: "Which lane are you playing?" });
+  });
+
+  it("returns insufficient data when OP.GG has no build", async () => {
+    const { build } = await buildFor({}, { getBuild: vi.fn(async () => { throw new Error("down"); }) });
+    expect(build).toMatchObject({ status: "insufficient_data", build: null });
+  });
+});
+
 describe("LLM fallback", () => {
   it("is used only when the message can't be parsed, and failures become a helpful reply", async () => {
     const d = deps({
-      parseIntent: vi.fn(async () => ({ mode: "counter" as const, opponentId: MORDE, position: "top" as const })),
+      parseIntent: vi.fn(async (): Promise<Intent> => ({ mode: "counter", championId: null, opponentId: MORDE, position: "top" })),
     });
     const { response, timings } = await recommend(ask("the metal guy keeps beating me up top?? 蒙多打剑魔"), d, catalog);
     expect(timings.llm).toBe(true);

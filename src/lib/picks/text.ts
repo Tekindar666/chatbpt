@@ -5,12 +5,15 @@ const en = {
   lanes: { top: "top", jungle: "jungle", mid: "mid", adc: "bot (ADC)", support: "support" } as Record<Position, string>,
   ask: {
     lane: "Which lane are you playing?",
+    champion: "Which champion are you playing?",
     opponent: "Which champion are you facing?",
     other: "I can recommend counter picks against an enemy champion, or blind picks for your lane. Try \"How do I counter Mordekaiser top?\" or \"Top lane blind pick?\".",
   },
   message: {
     counter: (opponent: string, lane: string) => `Picks against ${opponent} in ${lane}:`,
     blind: (lane: string) => `Blind picks for ${lane}:`,
+    build: (champion: string, opponent: string | null, lane: string) =>
+      opponent ? `${champion} build against ${opponent} in ${lane}:` : `${champion} build for ${lane}:`,
     insufficient: "Not enough OP.GG data to recommend a pick right now.",
   },
   reason: {
@@ -38,6 +41,12 @@ const en = {
     opponentFailed: (opponent: string) => `OP.GG matchup data for ${opponent} couldn't be loaded.`,
     noCounters: (opponent: string) => `OP.GG returned no counters for ${opponent} in this lane.`,
     aggregate: "Win rates are OP.GG ranked aggregates across all tiers and don't guarantee individual results.",
+    mainLane: (champion: string, lane: string) =>
+      `Showing ${lane}, ${champion}'s most played lane. Say so if you play another lane.`,
+    generalBuild: "This is the general build, not specific to a matchup.",
+    matchupBuildFailed: (opponent: string) =>
+      `The build against ${opponent} couldn't be loaded, so this is the general build.`,
+    buildSample: "Builds are the most played choices in OP.GG ranked games.",
     personalScope: "Personal records come from OP.GG's ranked snapshot and may combine lanes and queues.",
     laneList: (lane: string) => `Only champions in OP.GG's ${lane} list are considered.`,
     difficulty: "Difficulty is OP.GG's coarse 0–10 rating, not a guarantee that a champion is easy.",
@@ -55,12 +64,14 @@ const zhCN: PickText = {
   lanes: { top: "上路", jungle: "打野", mid: "中路", adc: "下路", support: "辅助" },
   ask: {
     lane: "你打哪条路？",
+    champion: "你玩哪个英雄？",
     opponent: "你要对线哪个英雄？",
     other: "我可以推荐克制某个敌方英雄的选择，或你所在分路的盲选。试试“上路铁男怎么打？”或“上路盲选推荐什么？”。",
   },
   message: {
     counter: (opponent, lane) => `${lane}对阵${opponent}的推荐：`,
     blind: (lane) => `${lane}盲选推荐：`,
+    build: (champion, opponent, lane) => opponent ? `${lane}${champion}对阵${opponent}出装：` : `${lane}${champion}出装：`,
     insufficient: "目前 OP.GG 数据不足，无法给出推荐。",
   },
   reason: {
@@ -81,6 +92,10 @@ const zhCN: PickText = {
     opponentFailed: (opponent) => `无法加载${opponent}的 OP.GG 对局数据。`,
     noCounters: (opponent) => `OP.GG 没有返回${opponent}在该分路的克制英雄。`,
     aggregate: "胜率为 OP.GG 全段位排位汇总数据，不能保证个人对局结果。",
+    mainLane: (champion, lane) => `按${champion}最常见的分路（${lane}）推荐；如果你打其他分路请告诉我。`,
+    generalBuild: "这是通用出装，不针对具体对局。",
+    matchupBuildFailed: (opponent) => `无法加载对阵${opponent}的出装，以下为通用出装。`,
+    buildSample: "出装为 OP.GG 排位中最常见的选择。",
     personalScope: "个人战绩来自 OP.GG 排位快照，可能包含多个分路和队列。",
     laneList: (lane) => `只考虑 OP.GG ${lane}榜单中的英雄。`,
     difficulty: "难度是 OP.GG 的 0–10 粗略评分，不代表一定容易上手。",

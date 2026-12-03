@@ -185,6 +185,37 @@ test("clarifications are not summarized", async ({ page }) => {
   expect(summarized).toBe(false);
 });
 
+test("shows a build without a summary", async ({ page }) => {
+  let summarized = false;
+  await page.route("**/api/summary", (route) => {
+    summarized = true;
+    return route.fulfill({ status: 502, json: {} });
+  });
+  await mockAgent(page, (route) => route.fulfill({ json: {
+    type: "build_recommendation", status: "ok",
+    champion: champion(266, "Aatrox", "亚托克斯"), opponent: champion(2, "Olaf", "奥拉夫"), position: "top",
+    build: {
+      runes: { primary_tree: "Precision", primary: ["Conqueror", "Triumph"], secondary_tree: "Resolve",
+        secondary: ["Bone Plating"], games: 928, win_rate: 51.94 },
+      spells: { names: ["Flash", "Ignite"], games: 1883, win_rate: 51.41 },
+      starter: null, boots: null,
+      core: { names: ["Eclipse", "Sundered Sky", "Death's Dance"], games: 119, win_rate: 57.14 },
+      skill_priority: { names: ["Q", "E", "W"], games: 1751, win_rate: 54.88 },
+      lane_advantage: "champion", play_style: "aggressive", tip: null,
+    },
+    message: "Aatrox build against Olaf in top:",
+    limitations: [],
+  } }));
+  await page.goto("/");
+  await page.getByLabel("Message").fill("我选剑魔，出装呢？");
+  await page.getByLabel("Message").press("Enter");
+
+  await expect(page.getByText("Items: Eclipse → Sundered Sky → Death's Dance (119 games, 57.1% win)")).toBeVisible();
+  await expect(page.getByText("Lane advantage: Aatrox · Play style: aggressive")).toBeVisible();
+  await expect(page.getByText("Summarizing…")).toHaveCount(0);
+  expect(summarized).toBe(false);
+});
+
 test("user messages stay plain text", async ({ page }) => {
   await mockAgent(page, (route) => route.fulfill({ json: counterReply }));
   await page.goto("/");

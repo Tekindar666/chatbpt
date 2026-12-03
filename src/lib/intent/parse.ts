@@ -3,10 +3,12 @@ import type { ChatMessage } from "../agent/contract";
 import type { Catalog } from "../champions/catalog";
 import type { Position } from "../opgg/api";
 
-export type Mode = "counter" | "blind_pick" | "other";
+export type Mode = "counter" | "blind_pick" | "build" | "other";
 
 export type Intent = {
   mode: Mode | null;
+  /** The champion the user plays; only set for builds. */
+  championId: number | null;
   opponentId: number | null;
   position: Position | null;
 };
@@ -23,9 +25,13 @@ const POSITION_WORDS: [Position, string[]][] = [
 ];
 const BLIND_WORDS = ["盲选", "先手", "一楼", "blind pick", "blind", "first pick", "first-pick"];
 const COUNTER_WORDS = ["克制", "怎么打", "怎么对线", "打不过", "counter", "beat", "against"];
+const BUILD_WORDS = [
+  "出装", "装备", "符文", "天赋", "加点", "召唤师技能",
+  "build", "builds", "item", "items", "rune", "runes", "skill order", "summoner spells",
+];
 const OTHER_TOPIC_WORDS = [
-  "出装", "符文", "天赋", "加点", "技能", "连招", "怎么玩", "攻略", "玩法",
-  "build", "builds", "item", "items", "rune", "runes", "skill", "skills", "combo", "combos", "guide",
+  "技能", "连招", "怎么玩", "攻略", "玩法",
+  "skill", "skills", "combo", "combos", "guide",
 ];
 
 const isAscii = (text: string) => /^[\x00-\x7f]+$/.test(text);
@@ -56,6 +62,7 @@ export type ParsedMessage = {
   position: Position | null;
   blind: boolean;
   counter: boolean;
+  build: boolean;
   otherTopic: boolean;
 };
 
@@ -95,13 +102,15 @@ export function parseMessage(text: string, catalog: Catalog): ParsedMessage {
     }
   }
 
+  const build = takeMatches(remaining, BUILD_WORDS);
   return {
     championIds: [...championIds],
     ambiguous,
     position,
     blind: takeMatches(remaining, BLIND_WORDS).found,
     counter: takeMatches(remaining, COUNTER_WORDS).found,
-    otherTopic: takeMatches(remaining, OTHER_TOPIC_WORDS).found,
+    build: build.found,
+    otherTopic: takeMatches(build.remaining, OTHER_TOPIC_WORDS).found,
   };
 }
 
@@ -109,21 +118,23 @@ export type ResolvedIntent = { intent: Intent; needsLlm: boolean };
 
 /**
  * Reads the latest user message; earlier user messages fill slots it leaves out,
- * e.g. "铁男怎么打？" then "上路".
+ * e.g. "铁男怎么打？" then "上路". Build questions always go to the LLM, which tells the
+ * user's champion apart from the opponent using the whole conversation.
  */
 export function resolveIntent(messages: ChatMessage[], catalog: Catalog): ResolvedIntent {
   const parsed = messages.filter((message) => message.role === "user")
     .map((message) => parseMessage(message.content, catalog))
     .reverse();
   const [latest, ...rest] = parsed;
-  const earlier = rest.filter((message) => !isOtherTopic(message));
+  const earlier = rest.filter((message) => !isOtherTopic(message) && !message.build);
+  const unresolved = (position: Position | null): ResolvedIntent =>
+    ({ intent: { mode: null, championId: null, opponentId: null, position }, needsLlm: true });
 
+  if (latest.build) return unresolved(latest.position);
   if (isOtherTopic(latest)) {
-    return { intent: { mode: "other", opponentId: null, position: null }, needsLlm: false };
+    return { intent: { mode: "other", championId: null, opponentId: null, position: null }, needsLlm: false };
   }
-  if (latest.ambiguous || latest.championIds.length > 1) {
-    return { intent: { mode: null, opponentId: null, position: latest.position }, needsLlm: true };
-  }
+  if (latest.ambiguous || latest.championIds.length > 1) return unresolved(latest.position);
 
   let mode: Mode | null = latest.blind ? "blind_pick"
     : latest.championIds.length || latest.counter ? "counter" : null;
@@ -142,9 +153,9 @@ export function resolveIntent(messages: ChatMessage[], catalog: Catalog): Resolv
   }
 
   const position = latest.position ?? earlier.find((message) => message.position)?.position ?? null;
-  if (!mode) return { intent: { mode: null, opponentId: null, position }, needsLlm: true };
+  if (!mode) return unresolved(position);
   return {
-    intent: { mode, opponentId: mode === "counter" ? opponentId : null, position },
+    intent: { mode, championId: null, opponentId: mode === "counter" ? opponentId : null, position },
     needsLlm: false,
   };
 }
