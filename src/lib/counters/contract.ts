@@ -64,6 +64,9 @@ export const counterResponseSchema = counterResponseShape.superRefine((response,
     if (pick.category !== "statistical_counter" && pick.player_games === null) {
       issue("Pool picks require recorded player games.");
     }
+    if (pick.matchup_win_rate <= 50) {
+      issue("Recommendations must win the matchup.");
+    }
     const expected = pick.matchup_win_rate > 50 ? "favorable"
       : pick.matchup_win_rate < 50 ? "unfavorable" : "even";
     if (pick.assessment !== expected) {

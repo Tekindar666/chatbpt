@@ -1,77 +1,54 @@
 import { describe, expect, it } from "vitest";
 import type { Matchups } from "../opgg/api";
 import {
-  accessiblePick, bestPoolMatchups, blindPoolPick, chooseBan, familiarCounters, poolMatchup, rankLane,
-  statisticalCounters,
+  accessiblePick, blindPoolPick, chooseBan, matchupsInto, poolPicks, rankLane, statisticalCounters,
 } from "./rank";
 
-const MORDE = 82;
+const OLAF = 2;
 const none: Matchups = { strong: [], weak: [], lane: [] };
 
 describe("counter ranking", () => {
-  const morde: Matchups = {
-    strong: [{ id: 420, play: 2173, win: 1209 }],
-    weak: [
-      { id: 27, play: 1078, win: 501 },
-      { id: 34, play: 320, win: 146 },
-      { id: 127, play: 211, win: 98 },
-    ],
-    lane: [],
-  };
-
   const anyLane = () => true;
+  const olaf = [
+    { id: 8, play: 345, win: 153 },
+    { id: 10, play: 969, win: 444 },
+    { id: 517, play: 261, win: 152 },
+    { id: 266, play: 2071, win: 1007 },
+    { id: 62, play: 347, win: 167 },
+    { id: 897, play: 2018, win: 1029 },
+  ];
+  const evidence = matchupsInto(OLAF, olaf, anyLane);
 
-  it("ranks counters by win rate INTO the opponent", () => {
-    expect(statisticalCounters(MORDE, morde, anyLane)).toEqual([
-      { id: 34, rate: 54.38, games: 320 },
-      { id: 127, rate: 53.55, games: 211 },
-      { id: 27, rate: 53.53, games: 1078 },
-    ]);
+  it("reads each champion's win rate INTO the opponent", () => {
+    expect(evidence.find((entry) => entry.id === 8)).toEqual({ id: 8, rate: 55.65, games: 345 });
+    expect(evidence.find((entry) => entry.id === 517)).toEqual({ id: 517, rate: 41.76, games: 261 });
   });
 
-  it("merges both counter lists, keeps lane champions that beat the opponent, and caps at 4", () => {
-    const both: Matchups = {
-      strong: [{ id: 420, play: 2173, win: 1000 }],
-      weak: [{ id: 1, play: 1000, win: 400 }, { id: 2, play: 1000, win: 450 }, { id: 3, play: 1000, win: 460 }],
-      lane: [
-        { id: 1, play: 1000, win: 400 }, { id: 4, play: 1000, win: 470 }, { id: 5, play: 1000, win: 480 },
-        { id: 6, play: 1000, win: 600 }, { id: 266, play: 1000, win: 300 },
-      ],
-    };
-    expect(statisticalCounters(MORDE, both, (id) => id !== 266).map((entry) => entry.id))
-      .toEqual([1, 2, 3, 4]);
-    expect(statisticalCounters(MORDE, both, (id) => id !== 266, 10).map((entry) => entry.id))
-      .toEqual([1, 2, 3, 4, 5]);
+  it("drops the opponent, off-lane champions, and empty samples, and keeps the larger duplicate", () => {
+    const entries = [
+      { id: OLAF, play: 500, win: 250 }, { id: 4, play: 0, win: 0 },
+      { id: 1, play: 100, win: 40 }, { id: 1, play: 300, win: 150 }, { id: 3, play: 100, win: 40 },
+    ];
+    expect(matchupsInto(OLAF, entries, (id) => id !== 3)).toEqual([{ id: 1, rate: 50, games: 300 }]);
+  });
+
+  it("ranks counters by win rate, keeps only winners, and caps at 4", () => {
+    expect(statisticalCounters(evidence).map((entry) => entry.id)).toEqual([8, 10, 62, 266]);
+    expect(statisticalCounters(evidence, 10).map((entry) => entry.id)).toEqual([8, 10, 62, 266]);
   });
 
   it("breaks rate ties by larger sample, then lower id", () => {
-    const tied: Matchups = { ...none, weak: [
-      { id: 9, play: 100, win: 40 }, { id: 8, play: 200, win: 80 }, { id: 7, play: 200, win: 80 },
-    ] };
-    expect(statisticalCounters(MORDE, tied, anyLane).map((entry) => entry.id)).toEqual([7, 8, 9]);
+    const tied = [{ id: 9, rate: 60, games: 100 }, { id: 8, rate: 60, games: 200 }, { id: 7, rate: 60, games: 200 }];
+    expect(statisticalCounters(tied).map((entry) => entry.id)).toEqual([7, 8, 9]);
   });
 
-  it("prefers the counters the player has played most", () => {
-    const counters = [
-      { id: 1, rate: 55, games: 100 }, { id: 2, rate: 54, games: 100 }, { id: 3, rate: 53, games: 100 },
+  it("picks pool champions that win the matchup, most personal games first", () => {
+    const pool = [
+      { id: 517, games: 16, wins: 10 }, { id: 897, games: 9, wins: 4 },
+      { id: 62, games: 6, wins: 5 }, { id: 266, games: 5, wins: 3 }, { id: 8, games: 2, wins: 1 },
     ];
-    const pool = [{ id: 3, games: 40, wins: 20 }, { id: 1, games: 5, wins: 3 }, { id: 2, games: 12, wins: 6 }];
-    expect(familiarCounters(counters, pool)).toEqual([3, 2]);
-    expect(familiarCounters(counters, [{ id: 99, games: 50, wins: 30 }])).toEqual([]);
-  });
-
-  it("reads a pool champion from either side of the matchup", () => {
-    expect(poolMatchup(420, MORDE, morde, null)).toEqual({ id: 420, rate: 44.36, games: 2173 });
-    const aatrox: Matchups = { ...none, strong: [{ id: MORDE, play: 1000, win: 530 }] };
-    expect(poolMatchup(266, MORDE, morde, aatrox)).toEqual({ id: 266, rate: 53, games: 1000 });
-    expect(poolMatchup(266, MORDE, morde, none)).toBeNull();
-  });
-
-  it("keeps the best two pool matchups even below 50%", () => {
-    expect(bestPoolMatchups([
-      null, { id: 1, rate: 44, games: 10 }, { id: 2, rate: 47, games: 5 }, { id: 3, rate: 40, games: 9 },
-    ])).toEqual([{ id: 2, rate: 47, games: 5 }, { id: 1, rate: 44, games: 10 }]);
-    expect(bestPoolMatchups([null])).toEqual([]);
+    expect(poolPicks(evidence, pool).map((entry) => entry.id)).toEqual([62, 266]);
+    expect(poolPicks(evidence, [{ id: 517, games: 16, wins: 10 }])).toEqual([]);
   });
 });
 

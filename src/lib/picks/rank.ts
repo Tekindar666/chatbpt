@@ -15,53 +15,38 @@ const listedRate = (entry: Matchup) => round2(100 * (entry.play - entry.win) / e
 /** Rate of the analysed champion against the listed champion. */
 const analysedRate = (entry: Matchup) => round2(100 * entry.win / entry.play);
 
-const allEntries = (matchups: Matchups) => [...matchups.strong, ...matchups.weak, ...matchups.lane];
+export const allMatchups = (matchups: Matchups) => [...matchups.weak, ...matchups.lane, ...matchups.strong];
 
-/** Lane-valid champions from OP.GG's two counter lists that beat the opponent, best first. */
-export function statisticalCounters(
+/** Each lane-valid champion's win rate INTO the opponent, from the opponent's matchup entries. */
+export function matchupsInto(
   opponentId: number,
-  opponent: Matchups,
+  entries: Matchup[],
   inLane: (id: number) => boolean,
-  limit = MAX_COUNTER_PICKS,
 ): Evidence[] {
   const byId = new Map<number, Evidence>();
-  for (const entry of [...opponent.weak, ...opponent.lane]) {
+  for (const entry of entries) {
     if (entry.play <= 0 || entry.id === opponentId || !inLane(entry.id)) continue;
     const seen = byId.get(entry.id);
     if (!seen || entry.play > seen.games) {
       byId.set(entry.id, { id: entry.id, rate: listedRate(entry), games: entry.play });
     }
   }
-  return [...byId.values()].filter((entry) => entry.rate > 50).sort(byRateThenSample).slice(0, limit);
+  return [...byId.values()];
 }
 
-/** Counters the player has played, most personal games first. */
-export function familiarCounters(counters: Evidence[], pool: PoolEntry[], limit = MAX_POOL_PICKS): number[] {
+const winning = (evidence: Evidence[]) => evidence.filter((entry) => entry.rate > 50);
+
+export function statisticalCounters(evidence: Evidence[], limit = MAX_COUNTER_PICKS): Evidence[] {
+  return winning(evidence).sort(byRateThenSample).slice(0, limit);
+}
+
+/** Pool champions that win the matchup, most personal games first. */
+export function poolPicks(evidence: Evidence[], pool: PoolEntry[], limit = MAX_POOL_PICKS): Evidence[] {
   const games = new Map(pool.map((entry) => [entry.id, entry.games]));
-  return counters
-    .filter((counter) => games.has(counter.id))
+  return winning(evidence)
+    .filter((entry) => games.has(entry.id))
     .sort((a, b) => games.get(b.id)! - games.get(a.id)! || byRateThenSample(a, b))
-    .slice(0, limit)
-    .map((counter) => counter.id);
-}
-
-export function poolMatchup(
-  championId: number,
-  opponentId: number,
-  opponent: Matchups | null,
-  own: Matchups | null,
-): Evidence | null {
-  const fromOpponent = opponent && allEntries(opponent)
-    .find((entry) => entry.id === championId && entry.play > 0);
-  if (fromOpponent) {
-    return { id: championId, rate: listedRate(fromOpponent), games: fromOpponent.play };
-  }
-  const fromOwn = own && allEntries(own).find((entry) => entry.id === opponentId && entry.play > 0);
-  return fromOwn ? { id: championId, rate: analysedRate(fromOwn), games: fromOwn.play } : null;
-}
-
-export function bestPoolMatchups(evidence: (Evidence | null)[], limit = MAX_POOL_PICKS): Evidence[] {
-  return evidence.filter((item): item is Evidence => item !== null).sort(byRateThenSample).slice(0, limit);
+    .slice(0, limit);
 }
 
 export type RankedLaneEntry = { id: number; rate: number; games: number };

@@ -81,6 +81,23 @@ export function getMatchups(championKey: string, position: Position, signal?: Ab
   });
 }
 
+const guideSchema = z.object({
+  data: z.object({ counters: z.array(sample).min(1) }),
+});
+
+/** Every lane matchup OP.GG has for the champion (~60); `win` counts the champion's wins. */
+export function getLaneMatchups(championKey: string, position: Position, signal?: AbortSignal) {
+  return cache.get(`guide:${championKey}:${position}`, 6 * HOUR, async (): Promise<Matchup[]> => {
+    const raw = await callOpgg("lol_get_lane_matchup_guide", {
+      my_champion: championKey,
+      // Required by the tool, but data.counters is the same list for any opponent.
+      opponent_champion: championKey === "GAREN" ? "DARIUS" : "GAREN",
+      position,
+    }, signal);
+    return guideSchema.parse(raw).data.counters.map(toMatchup);
+  });
+}
+
 export type LaneEntry = { name: string; play: number; win: number; isRip: boolean };
 
 const laneSchema = z.object({

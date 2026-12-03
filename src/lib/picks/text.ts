@@ -14,12 +14,10 @@ const en = {
     insufficient: "Not enough OP.GG data to recommend a pick right now.",
   },
   reason: {
-    statisticalCounter: (opponent: string) =>
-      `One of OP.GG's highest win-rate counters to ${opponent} in this lane.`,
-    familiar: (games: number) => `You have ${games} ranked ${games === 1 ? "game" : "games"} on it.`,
-    poolPick: (opponent: string, lane: string) =>
-      `None of the counters are in your pool; this is your best matchup against ${opponent} among your ${lane} champions with data.`,
-    stillUnfavorable: "It is still an unfavorable matchup.",
+    statisticalCounter: (opponent: string, lane: string) =>
+      `One of the highest win rates against ${opponent} among OP.GG's ${lane} champions.`,
+    poolPick: (opponent: string, games: number) =>
+      `Wins the matchup against ${opponent}, and you have ${games} ranked ${games === 1 ? "game" : "games"} on it.`,
     blindPool: (lane: string, wins: number, games: number) =>
       `Your best personal win rate (${wins}/${games}) among champions in OP.GG's ${lane} list.`,
     smallSample: "Small sample.",
@@ -31,8 +29,10 @@ const en = {
     noPlayer: "No Riot ID was given, so there is no pick from your pool. Save one on the Profile page.",
     profileFailed: "Your OP.GG profile couldn't be loaded, so there is no pick from your pool.",
     emptyPool: "No ranked champions were found in your OP.GG profile.",
-    noPoolMatchups: (opponent: string, lane: string) =>
-      `None of your ${lane} champions have OP.GG matchup data against ${opponent}.`,
+    noPoolWinners: (opponent: string, lane: string) =>
+      `None of your ${lane} champions win the matchup against ${opponent}. For a comfort pick, ask for a ${lane} blind pick.`,
+    partialMatchups: (opponent: string) =>
+      `Only OP.GG's top matchups against ${opponent} could be loaded, so some champions may be missing.`,
     laneUnchecked: (lane: string) =>
       `OP.GG's ${lane} champion list couldn't be loaded, so picks weren't checked against it.`,
     opponentFailed: (opponent: string) => `OP.GG matchup data for ${opponent} couldn't be loaded.`,
@@ -64,10 +64,8 @@ const zhCN: PickText = {
     insufficient: "目前 OP.GG 数据不足，无法给出推荐。",
   },
   reason: {
-    statisticalCounter: (opponent) => `OP.GG 在该分路对${opponent}胜率最高的克制英雄之一。`,
-    familiar: (games) => `你有 ${games} 场排位记录。`,
-    poolPick: (opponent, lane) => `克制英雄都不在你的英雄池中；这是你有数据的${lane}英雄里对${opponent}胜率最高的。`,
-    stillUnfavorable: "但仍是劣势对局。",
+    statisticalCounter: (opponent, lane) => `在 OP.GG ${lane}英雄中，对${opponent}胜率最高的之一。`,
+    poolPick: (opponent, games) => `对${opponent}占优，且你有 ${games} 场排位记录。`,
     blindPool: (lane, wins, games) => `在 OP.GG ${lane}榜单内的英雄中，你的个人胜率最高（${games} 场 ${wins} 胜）。`,
     smallSample: "样本较小。",
     accessible: (lane, max) => `难度不超过 ${max} 的上榜英雄中，${lane}胜率最高。`,
@@ -77,7 +75,8 @@ const zhCN: PickText = {
     noPlayer: "未提供 Riot ID，因此没有英雄池推荐。可以在资料页保存。",
     profileFailed: "无法加载你的 OP.GG 资料，因此没有英雄池推荐。",
     emptyPool: "你的 OP.GG 资料中没有排位英雄记录。",
-    noPoolMatchups: (opponent, lane) => `你的${lane}英雄都没有对阵${opponent}的 OP.GG 数据。`,
+    noPoolWinners: (opponent, lane) => `你的${lane}英雄对${opponent}都不占优。想选拿手英雄的话，可以问${lane}盲选。`,
+    partialMatchups: (opponent) => `只加载到 OP.GG 对${opponent}的部分对局数据，可能遗漏一些英雄。`,
     laneUnchecked: (lane) => `无法加载 OP.GG ${lane}英雄榜单，因此未按分路筛选。`,
     opponentFailed: (opponent) => `无法加载${opponent}的 OP.GG 对局数据。`,
     noCounters: (opponent) => `OP.GG 没有返回${opponent}在该分路的克制英雄。`,

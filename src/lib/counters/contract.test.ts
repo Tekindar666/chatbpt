@@ -42,14 +42,17 @@ describe("counter contract", () => {
     expect(counterResponseSchema.parse(response()).recommendations[0].player_games).toBeNull();
   });
 
-  it("accepts an unfavorable pool pick with only one recorded game", () => {
+  it("accepts a pool pick with only one recorded game, but not a losing one", () => {
     const data = response();
     data.recommendations[0] = {
-      ...data.recommendations[0], category: "pool_pick",
-      player_games: 1, matchup_win_rate: 48.2, assessment: "unfavorable",
-      reason: "有 1 场记录；这是有数据的英雄池中胜率最高的选择，但对局仍不利。",
+      ...data.recommendations[0], category: "pool_pick", player_games: 1,
+      matchup_win_rate: 51.4, reason: "对铁男占优，且你有 1 场排位记录。",
     };
     expect(counterResponseSchema.safeParse(data).success).toBe(true);
+    Object.assign(data.recommendations[0], { matchup_win_rate: 48.2, assessment: "unfavorable" });
+    expect(counterResponseSchema.safeParse(data).success).toBe(false);
+    Object.assign(data.recommendations[0], { matchup_win_rate: 50, assessment: "even" });
+    expect(counterResponseSchema.safeParse(data).success).toBe(false);
   });
 
   it("combines both categories without duplicating the champion", () => {

@@ -20,15 +20,15 @@ export function formatResponse(
   if (response.type === "counter_recommendations") {
     const opponent = response.opponent ? name(response.opponent) : "";
     const picks = response.recommendations;
-    const counters = picks.filter((pick) => pick.category !== "pool_pick")
-      .map((pick) => t.counterItem(name(pick.champion), percent(pick.matchup_win_rate), count(pick.matchup_games)));
     const pool = picks.filter((pick) => pick.category !== "statistical_counter")
-      .map((pick) => pick.category === "both"
-        ? t.poolCounter(name(pick.champion), pick.player_games!)
-        : t.poolMatchup(name(pick.champion), percent(pick.matchup_win_rate), opponent,
-          count(pick.matchup_games), pick.player_games!, pick.assessment === "unfavorable"));
-    if (counters.length) sections.push(`${t.counters}${counters.join(t.listSeparator)}`);
+      .map((pick) => t.poolMatchup(name(pick.champion), percent(pick.matchup_win_rate), opponent,
+        count(pick.matchup_games), pick.player_games!));
+    const counters = picks.filter((pick) => pick.category === "statistical_counter")
+      .map((pick) => t.counterItem(name(pick.champion), percent(pick.matchup_win_rate), count(pick.matchup_games)));
     if (pool.length) sections.push(`${t.fromPool}${pool.join(t.poolSeparator)}`);
+    if (counters.length) {
+      sections.push(`${pool.length ? t.otherCounters : t.counters}${counters.join(t.listSeparator)}`);
+    }
     if (response.limitations.length) sections.push(`_${response.limitations.join(t.sentenceSeparator)}_`);
     return sections.join("\n\n");
   }

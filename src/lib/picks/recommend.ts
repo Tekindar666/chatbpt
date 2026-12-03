@@ -6,16 +6,17 @@ import { findByName, type Catalog, type Champion } from "../champions/catalog";
 import type { CounterResponse } from "../counters/contract";
 import type { Locale } from "../i18n/locales";
 import { findPlayerInMessages, resolveIntent, type Intent } from "../intent/parse";
-import type { LaneEntry, Matchups, PoolEntry, Position } from "../opgg/api";
+import type { LaneEntry, Matchup, Matchups, PoolEntry, Position } from "../opgg/api";
 import {
-  MAX_EASY_DIFFICULTY, accessiblePick, bestPoolMatchups, blindPoolPick, chooseBan, familiarCounters,
-  poolMatchup, rankLane, statisticalCounters, type Evidence, type RankedLaneEntry,
+  MAX_EASY_DIFFICULTY, accessiblePick, allMatchups, blindPoolPick, chooseBan, matchupsInto, poolPicks,
+  rankLane, statisticalCounters, type Evidence, type RankedLaneEntry,
 } from "./rank";
 import { pickText } from "./text";
 
 export type RecommendDeps = {
   getRankedPool: (player: Player, signal?: AbortSignal) => Promise<PoolEntry[]>;
   getMatchups: (championKey: string, position: Position, signal?: AbortSignal) => Promise<Matchups>;
+  getLaneMatchups: (championKey: string, position: Position, signal?: AbortSignal) => Promise<Matchup[]>;
   getLaneMeta: (position: Position, signal?: AbortSignal) => Promise<LaneEntry[]>;
   getDifficulties: (championKeys: string[], signal?: AbortSignal) => Promise<Map<number, number>>;
   parseIntent: (request: AgentRequest, signal?: AbortSignal) => Promise<Intent>;
@@ -146,12 +147,17 @@ async function counter(
   const { t } = context;
   const opponentName = context.label(opponent);
   const lane = t.lanes[position];
-  const [opponentMatchups, laneMeta, pool] = await Promise.all([
-    settle(deps.getMatchups(opponent.opggKey, position, signal)),
+  const [laneMatchups, laneMeta, pool] = await Promise.all([
+    settle(deps.getLaneMatchups(opponent.opggKey, position, signal)),
     settle(deps.getLaneMeta(position, signal)),
     poolPromise,
   ]);
-  const known = opponentMatchups.ok ? opponentMatchups.value : null;
+  let entries: Matchup[] | null = laneMatchups.ok ? laneMatchups.value : null;
+  if (!entries) {
+    const top = await settle(deps.getMatchups(opponent.opggKey, position, signal));
+    entries = top.ok ? allMatchups(top.value) : null;
+  }
+  const partial = !laneMatchups.ok && entries !== null;
   const laneIds = laneMeta.ok ? laneIdSet(laneMeta.value, context.catalog) : null;
   const inLane = (id: number) => !laneIds || laneIds.has(id);
   const poolEntries = pool?.ok
@@ -159,30 +165,20 @@ async function counter(
     : [];
   const lanePool = poolEntries.filter((entry) => inLane(entry.id));
 
-  const counters = known ? statisticalCounters(opponent.id, known, inLane) : [];
-  const familiar = new Set(familiarCounters(counters, lanePool));
-
-  let fallback: Evidence[] = [];
-  if (!familiar.size && lanePool.length) {
-    const evidence = await Promise.all(lanePool.map(async (entry) => {
-      const direct = poolMatchup(entry.id, opponent.id, known, null);
-      if (direct) return direct;
-      const own = await settle(deps.getMatchups(context.champion(entry.id).opggKey, position, signal));
-      return poolMatchup(entry.id, opponent.id, null, own.ok ? own.value : null);
-    }));
-    fallback = bestPoolMatchups(evidence);
-  }
+  const evidence = entries ? matchupsInto(opponent.id, entries, inLane) : [];
+  const counters = statisticalCounters(evidence);
+  const fromPool = poolPicks(evidence, lanePool);
+  const pooled = new Set(fromPool.map((pick) => pick.id));
+  const countered = new Set(counters.map((pick) => pick.id));
 
   const gamesFor = (id: number) => poolEntries.find((entry) => entry.id === id)?.games ?? null;
 
   const recommendation = (pick: Evidence, category: "statistical_counter" | "pool_pick" | "both") => {
     const games = gamesFor(pick.id);
-    const reasons = category === "pool_pick"
-      ? [t.reason.poolPick(opponentName, lane), ...(pick.rate < 50 ? [t.reason.stillUnfavorable] : [])]
-      : [
-        t.reason.statisticalCounter(opponentName),
-        ...(category === "both" ? [t.reason.familiar(games!)] : []),
-      ];
+    const reasons = [
+      ...(category !== "statistical_counter" ? [t.reason.poolPick(opponentName, games!)] : []),
+      ...(category !== "pool_pick" ? [t.reason.statisticalCounter(opponentName, lane)] : []),
+    ];
     return {
       champion: context.summary(pick.id), category,
       matchup_win_rate: pick.rate, matchup_games: pick.games,
@@ -191,20 +187,20 @@ async function counter(
   };
 
   const recommendations = [
-    ...counters.map((pick) => recommendation(pick, familiar.has(pick.id) ? "both" : "statistical_counter")),
-    ...fallback.map((pick) => recommendation(pick, "pool_pick")),
+    ...fromPool.map((pick) => recommendation(pick, countered.has(pick.id) ? "both" : "pool_pick")),
+    ...counters.filter((pick) => !pooled.has(pick.id))
+      .map((pick) => recommendation(pick, "statistical_counter")),
   ];
 
   const limitations = [
-    ...(!known ? [t.limit.opponentFailed(opponentName)] : []),
-    ...(known && !counters.length ? [t.limit.noCounters(opponentName)] : []),
+    ...(!entries ? [t.limit.opponentFailed(opponentName)] : []),
+    ...(partial ? [t.limit.partialMatchups(opponentName)] : []),
+    ...(entries && !counters.length ? [t.limit.noCounters(opponentName)] : []),
     ...(!laneMeta.ok ? [t.limit.laneUnchecked(lane)] : []),
     ...(!pool ? [t.limit.noPlayer] : !pool.ok ? [t.limit.profileFailed] : []),
     ...(pool?.ok && !poolEntries.length ? [t.limit.emptyPool] : []),
     ...(poolEntries.length && !lanePool.length ? [t.limit.noPoolInLane(lane)] : []),
-    ...(lanePool.length && !familiar.size && !fallback.length
-      ? [t.limit.noPoolMatchups(opponentName, lane)]
-      : []),
+    ...(entries && lanePool.length && !fromPool.length ? [t.limit.noPoolWinners(opponentName, lane)] : []),
     t.limit.aggregate,
   ];
 

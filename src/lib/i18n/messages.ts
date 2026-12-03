@@ -63,13 +63,11 @@ const en = {
   },
   reply: {
     counters: "Counters: ",
+    otherCounters: "Other counters: ",
     fromPool: "From your pool: ",
     counterItem: (name: string, rate: string, games: string) => `**${name}** ${rate}% (${games} games)`,
-    poolCounter: (name: string, games: number) =>
-      `**${name}**, listed above (you have ${games} ranked ${games === 1 ? "game" : "games"})`,
-    poolMatchup: (name: string, rate: string, opponent: string, games: string, yours: number,
-      unfavorable: boolean) =>
-      `**${name}**, ${rate}% against ${opponent} over ${games} games (you have ${yours} ranked ${yours === 1 ? "game" : "games"})${unfavorable ? ", still unfavorable" : ""}`,
+    poolMatchup: (name: string, rate: string, opponent: string, games: string, yours: number) =>
+      `**${name}**, ${rate}% against ${opponent} over ${games} games (you have ${yours} ranked ${yours === 1 ? "game" : "games"})`,
     listSeparator: ", ",
     poolSeparator: "; ",
     sentenceSeparator: " ",
@@ -150,11 +148,11 @@ const zhCN: Messages = {
   },
   reply: {
     counters: "克制英雄：",
+    otherCounters: "其他克制英雄：",
     fromPool: "你的英雄池：",
     counterItem: (name, rate, games) => `**${name}** ${rate}%（${games} 场）`,
-    poolCounter: (name, games) => `**${name}**，即上方克制英雄（你有 ${games} 场排位）`,
-    poolMatchup: (name, rate, opponent, games, yours, unfavorable) =>
-      `**${name}**，对${opponent}胜率 ${rate}%，共 ${games} 场（你有 ${yours} 场排位）${unfavorable ? "，仍是劣势" : ""}`,
+    poolMatchup: (name, rate, opponent, games, yours) =>
+      `**${name}**，对${opponent}胜率 ${rate}%，共 ${games} 场（你有 ${yours} 场排位）`,
     listSeparator: "、",
     poolSeparator: "；",
     sentenceSeparator: "",
