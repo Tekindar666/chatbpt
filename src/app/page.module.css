@@ -48,6 +48,19 @@
   font-size: 14px;
 }
 
+.hint .examplesTitle {
+  margin-top: 12px;
+}
+
+.examples {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.examples li + li {
+  margin-top: 2px;
+}
+
 .exchange {
   flex: 1;
   display: flex;

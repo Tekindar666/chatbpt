@@ -169,7 +169,15 @@ export default function Home() {
       </header>
 
       <section className={styles.exchange} aria-label={t.chat.conversation}>
-        {!messages.length && <p className={styles.hint}>{t.chat.hint}</p>}
+        {!messages.length && (
+          <div className={styles.hint}>
+            <p>{t.chat.hint}</p>
+            <p className={styles.examplesTitle}>{t.chat.examplesTitle}</p>
+            <ul className={styles.examples}>
+              {t.chat.examples.map((example) => <li key={example}>{example}</li>)}
+            </ul>
+          </div>
+        )}
         <div className={styles.messages} aria-live="polite">
           {messages.map((message) => (
             <article

@@ -30,9 +30,11 @@ test("defaults to English and switches to Simplified Chinese", async ({ page, co
 
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.getByRole("heading", { level: 1, name: "Chat" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Aatrox build vs Olaf top" })).toBeVisible();
 
   await page.getByLabel("Language").selectOption("zh-CN");
   await expect(page.getByRole("heading", { level: 1, name: "聊天" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "剑魔打奥拉夫怎么出装" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
   await expect(page.getByRole("link", { name: "资料", exact: true })).toBeVisible();
   expect((await context.cookies()).find((cookie) => cookie.name === "locale")?.value).toBe("zh-CN");

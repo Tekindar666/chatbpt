@@ -64,12 +64,16 @@ test("keeps a conversation and sends it as context", async ({ page }) => {
   const bodies = await mockAgent(page, (route) => route.fulfill({ json: replies.shift() }));
   await page.goto("/");
 
+  const examples = page.getByRole("listitem").filter({ hasText: "How do I counter Olaf top?" });
+  await expect(examples).toBeVisible();
+
   const input = page.getByLabel("Message");
   await input.fill("  上路铁男怎么打？ Tekindar666#8848 NA  ");
   await page.getByRole("button", { name: "Send" }).click();
 
   await expect(page.getByText(counterLine)).toBeVisible();
   await expect(page.locator("strong", { hasText: "Warwick" })).toBeVisible();
+  await expect(examples).toHaveCount(0);
   await expect(input).toHaveValue("");
   expect(bodies).toEqual([{
     messages: [{ role: "user", content: "上路铁男怎么打？ Tekindar666#8848 NA" }],
