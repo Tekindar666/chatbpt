@@ -8,8 +8,8 @@ import type { Locale } from "../i18n/locales";
 import { findPlayerInMessages, resolveIntent, type Intent } from "../intent/parse";
 import type { LaneEntry, Matchups, PoolEntry, Position } from "../opgg/api";
 import {
-  MAX_EASY_DIFFICULTY, accessiblePick, bestPoolMatchup, blindPoolPick, chooseBan, poolMatchup,
-  rankLane, statisticalCounter, type Evidence, type RankedLaneEntry,
+  MAX_EASY_DIFFICULTY, accessiblePick, bestPoolMatchups, blindPoolPick, chooseBan, familiarCounters,
+  poolMatchup, rankLane, statisticalCounters, type Evidence, type RankedLaneEntry,
 } from "./rank";
 import { pickText } from "./text";
 
@@ -127,6 +127,12 @@ function blindResponse(
   return { type: "blind_pick_recommendations", status, opponent: null, position, recommendations, message, limitations };
 }
 
+const rankLaneByName = (entries: LaneEntry[], catalog: Catalog) =>
+  rankLane(entries, (name) => findByName(catalog, name)?.id);
+
+const laneIdSet = (entries: LaneEntry[], catalog: Catalog) =>
+  new Set(rankLaneByName(entries, catalog).map((entry) => entry.id));
+
 const assessment = (rate: number) => rate > 50 ? "favorable" : rate < 50 ? "unfavorable" : "even";
 
 async function counter(
@@ -140,34 +146,43 @@ async function counter(
   const { t } = context;
   const opponentName = context.label(opponent);
   const lane = t.lanes[position];
-  const [opponentMatchups, pool] = await Promise.all([
+  const [opponentMatchups, laneMeta, pool] = await Promise.all([
     settle(deps.getMatchups(opponent.opggKey, position, signal)),
+    settle(deps.getLaneMeta(position, signal)),
     poolPromise,
   ]);
   const known = opponentMatchups.ok ? opponentMatchups.value : null;
+  const laneIds = laneMeta.ok ? laneIdSet(laneMeta.value, context.catalog) : null;
+  const inLane = (id: number) => !laneIds || laneIds.has(id);
   const poolEntries = pool?.ok
     ? pool.value.filter((entry) => entry.id !== opponent.id && context.catalog.byId.has(entry.id))
     : [];
+  const lanePool = poolEntries.filter((entry) => inLane(entry.id));
 
-  const evidence = await Promise.all(poolEntries.map(async (entry) => {
-    const direct = poolMatchup(entry.id, opponent.id, known, null);
-    if (direct) return direct;
-    const own = await settle(deps.getMatchups(context.champion(entry.id).opggKey, position, signal));
-    return poolMatchup(entry.id, opponent.id, null, own.ok ? own.value : null);
-  }));
+  const counters = known ? statisticalCounters(opponent.id, known, inLane) : [];
+  const familiar = new Set(familiarCounters(counters, lanePool));
 
-  const statistical = known ? statisticalCounter(opponent.id, known) : null;
-  const poolBest = bestPoolMatchup(evidence);
+  let fallback: Evidence[] = [];
+  if (!familiar.size && lanePool.length) {
+    const evidence = await Promise.all(lanePool.map(async (entry) => {
+      const direct = poolMatchup(entry.id, opponent.id, known, null);
+      if (direct) return direct;
+      const own = await settle(deps.getMatchups(context.champion(entry.id).opggKey, position, signal));
+      return poolMatchup(entry.id, opponent.id, null, own.ok ? own.value : null);
+    }));
+    fallback = bestPoolMatchups(evidence);
+  }
+
   const gamesFor = (id: number) => poolEntries.find((entry) => entry.id === id)?.games ?? null;
 
   const recommendation = (pick: Evidence, category: "statistical_counter" | "pool_pick" | "both") => {
     const games = gamesFor(pick.id);
-    const reasons = [
-      ...(category !== "pool_pick" ? [t.reason.statisticalCounter(opponentName)] : []),
-      ...(category !== "statistical_counter"
-        ? [t.reason.poolPick(opponentName, games!), ...(pick.rate < 50 ? [t.reason.stillUnfavorable] : [])]
-        : []),
-    ];
+    const reasons = category === "pool_pick"
+      ? [t.reason.poolPick(opponentName, lane), ...(pick.rate < 50 ? [t.reason.stillUnfavorable] : [])]
+      : [
+        t.reason.statisticalCounter(opponentName),
+        ...(category === "both" ? [t.reason.familiar(games!)] : []),
+      ];
     return {
       champion: context.summary(pick.id), category,
       matchup_win_rate: pick.rate, matchup_games: pick.games,
@@ -175,24 +190,20 @@ async function counter(
     } satisfies CounterResponse["recommendations"][number];
   };
 
-  const recommendations = statistical && poolBest && statistical.id === poolBest.id
-    ? [recommendation(statistical, "both")]
-    : [
-      ...(statistical ? [recommendation(statistical, "statistical_counter")] : []),
-      ...(poolBest ? [recommendation(poolBest, "pool_pick")] : []),
-    ];
+  const recommendations = [
+    ...counters.map((pick) => recommendation(pick, familiar.has(pick.id) ? "both" : "statistical_counter")),
+    ...fallback.map((pick) => recommendation(pick, "pool_pick")),
+  ];
 
   const limitations = [
     ...(!known ? [t.limit.opponentFailed(opponentName)] : []),
-    ...(known && !statistical ? [t.limit.noCounters(opponentName)] : []),
+    ...(known && !counters.length ? [t.limit.noCounters(opponentName)] : []),
+    ...(!laneMeta.ok ? [t.limit.laneUnchecked(lane)] : []),
     ...(!pool ? [t.limit.noPlayer] : !pool.ok ? [t.limit.profileFailed] : []),
     ...(pool?.ok && !poolEntries.length ? [t.limit.emptyPool] : []),
-    ...(poolEntries.length ? [
-      t.limit.snapshot,
-      t.limit.coverage(evidence.filter(Boolean).length, poolEntries.length, opponentName),
-    ] : []),
-    ...(poolBest && gamesFor(poolBest.id)! < 10
-      ? [t.limit.smallPoolSample(context.label(context.champion(poolBest.id)), gamesFor(poolBest.id)!)]
+    ...(poolEntries.length && !lanePool.length ? [t.limit.noPoolInLane(lane)] : []),
+    ...(lanePool.length && !familiar.size && !fallback.length
+      ? [t.limit.noPoolMatchups(opponentName, lane)]
       : []),
     t.limit.aggregate,
   ];
@@ -223,7 +234,7 @@ async function blind(
       [t.limit.laneFailed(lane), t.limit.aggregate]);
   }
 
-  const ranked = rankLane(laneMeta.value, (name) => findByName(catalog, name)?.id);
+  const ranked = rankLaneByName(laneMeta.value, catalog);
   const laneById = new Map(ranked.map((entry) => [entry.id, entry]));
   const poolPick = pool?.ok ? blindPoolPick(pool.value, new Set(laneById.keys())) : null;
   const banData = new Map<number, Promise<Settled<Matchups>>>();

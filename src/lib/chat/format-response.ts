@@ -19,32 +19,34 @@ export function formatResponse(
 
   if (response.type === "counter_recommendations") {
     const opponent = response.opponent ? name(response.opponent) : "";
-    for (const pick of response.recommendations) {
-      const category = pick.category === "both" ? t.counterBoth
-        : pick.category === "pool_pick" ? t.poolPick : t.statisticalCounter;
-      sections.push([
-        `### ${name(pick.champion)} · ${category}`,
-        `- ${t.matchup(percent(pick.matchup_win_rate), opponent, count(pick.matchup_games), t.assessments[pick.assessment])}`,
-        ...(pick.player_games === null ? [] : [`- ${t.recordedGames(pick.player_games)}`]),
-        `- ${pick.reason}`,
-      ].join("\n"));
-    }
-  } else {
-    for (const pick of response.recommendations) {
-      const category = pick.category === "both" ? t.blindBoth
-        : pick.category === "pool_pick" ? t.poolPick : t.accessiblePick;
-      const record = pick.personal_record;
-      sections.push([
-        `### ${name(pick.champion)} · ${category}`,
-        `- ${t.laneWinRate(percent(pick.role_win_rate), count(pick.role_games))}`,
-        ...(record ? [`- ${t.record(record.wins, record.games, percent(record.win_rate))}`] : []),
-        ...(pick.difficulty === null ? [] : [`- ${t.difficulty(pick.difficulty)}`]),
-        `- ${pick.reason}`,
-        pick.ban
-          ? `- ${t.ban(name(pick.ban.champion), name(pick.champion), percent(pick.ban.pick_win_rate), count(pick.ban.matchup_games))} ${pick.ban.reason}`
-          : `- ${t.noBan}`,
-      ].join("\n"));
-    }
+    const picks = response.recommendations;
+    const counters = picks.filter((pick) => pick.category !== "pool_pick")
+      .map((pick) => t.counterItem(name(pick.champion), percent(pick.matchup_win_rate), count(pick.matchup_games)));
+    const pool = picks.filter((pick) => pick.category !== "statistical_counter")
+      .map((pick) => pick.category === "both"
+        ? t.poolCounter(name(pick.champion), pick.player_games!)
+        : t.poolMatchup(name(pick.champion), percent(pick.matchup_win_rate), opponent,
+          count(pick.matchup_games), pick.player_games!, pick.assessment === "unfavorable"));
+    if (counters.length) sections.push(`${t.counters}${counters.join(t.listSeparator)}`);
+    if (pool.length) sections.push(`${t.fromPool}${pool.join(t.poolSeparator)}`);
+    if (response.limitations.length) sections.push(`_${response.limitations.join(t.sentenceSeparator)}_`);
+    return sections.join("\n\n");
+  }
+
+  for (const pick of response.recommendations) {
+    const category = pick.category === "both" ? t.blindBoth
+      : pick.category === "pool_pick" ? t.poolPick : t.accessiblePick;
+    const record = pick.personal_record;
+    sections.push([
+      `### ${name(pick.champion)} · ${category}`,
+      `- ${t.laneWinRate(percent(pick.role_win_rate), count(pick.role_games))}`,
+      ...(record ? [`- ${t.record(record.wins, record.games, percent(record.win_rate))}`] : []),
+      ...(pick.difficulty === null ? [] : [`- ${t.difficulty(pick.difficulty)}`]),
+      `- ${pick.reason}`,
+      pick.ban
+        ? `- ${t.ban(name(pick.ban.champion), name(pick.champion), percent(pick.ban.pick_win_rate), count(pick.ban.matchup_games))} ${pick.ban.reason}`
+        : `- ${t.noBan}`,
+    ].join("\n"));
   }
 
   if (response.limitations.length) {

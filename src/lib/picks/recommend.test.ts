@@ -20,7 +20,7 @@ function deps(overrides: Partial<RecommendDeps> = {}): RecommendDeps {
     AATROX: { ...none, strong: [{ id: MORDE, play: 1000, win: 530 }] },
     JAYCE: none,
     GAREN: { ...none, weak: [{ id: KENNEN, play: 900, win: 416 }] },
-    WUKONG: { ...none, weak: [{ id: GAREN, play: 500, win: 260 }] },
+    WUKONG: { strong: [{ id: MORDE, play: 800, win: 408 }], weak: [{ id: GAREN, play: 500, win: 260 }], lane: [] },
   };
   return {
     getRankedPool: vi.fn(async () => [
@@ -32,6 +32,8 @@ function deps(overrides: Partial<RecommendDeps> = {}): RecommendDeps {
       { name: "Garen", play: 2000, win: 1040, isRip: false },
       { name: "Darius", play: 2000, win: 1000, isRip: false },
       { name: "Wukong", play: 800, win: 400, isRip: false },
+      { name: "Singed", play: 1000, win: 490, isRip: false },
+      { name: "Jayce", play: 1000, win: 480, isRip: false },
     ]),
     getDifficulties: vi.fn(async () => new Map([[TEEMO, 6], [GAREN, 5], [DARIUS, 2], [WUKONG, 5]])),
     parseIntent: vi.fn(async () => ({ mode: "other" as const, opponentId: null, position: null })),
@@ -43,7 +45,7 @@ const ask = (content: string, extra: Partial<AgentRequest> = {}): AgentRequest =
   ({ messages: [{ role: "user", content }], player, locale: "en", ...extra });
 
 describe("counter recommendations", () => {
-  it("combines the statistical counter with the best pool matchup without an LLM", async () => {
+  it("keeps lane-list counters and falls back to the best lane pool matchup without an LLM", async () => {
     const d = deps();
     const { response, timings } = await recommend(ask("how to beat mordekaiser top"), d, catalog);
     const counter = response as CounterResponse;
@@ -52,9 +54,35 @@ describe("counter recommendations", () => {
     expect(d.parseIntent).not.toHaveBeenCalled();
     expect(counter.status).toBe("ok");
     expect(counter.recommendations.map((pick) => [pick.champion.english_name, pick.category, pick.matchup_win_rate]))
-      .toEqual([["Anivia", "statistical_counter", 54.38], ["Aatrox", "pool_pick", 53]]);
-    expect(counter.recommendations[1].player_games).toBe(5);
-    expect(counter.limitations).toContain("OP.GG had matchup data against Mordekaiser for 1 of your 3 pool champions.");
+      .toEqual([["Singed", "statistical_counter", 53.53], ["Wukong", "pool_pick", 51]]);
+    expect(counter.recommendations[1].player_games).toBe(6);
+  });
+
+  it("prefers a counter from the pool and skips the head-to-head lookups", async () => {
+    const d = deps({ getRankedPool: vi.fn(async () => [
+      { id: WUKONG, games: 30, wins: 15 }, { id: SINGED, games: 4, wins: 2 },
+    ]) });
+    const { response } = await recommend(ask("counter mordekaiser top"), d, catalog);
+    const counter = response as CounterResponse;
+
+    expect(counter.recommendations.map((pick) => [pick.champion.english_name, pick.category, pick.player_games]))
+      .toEqual([["Singed", "both", 4]]);
+    expect(d.getMatchups).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when no lane pool champion has matchup data", async () => {
+    const d = deps({ getRankedPool: vi.fn(async () => [{ id: AATROX, games: 5, wins: 3 }, { id: JAYCE, games: 6, wins: 1 }]) });
+    const { response } = await recommend(ask("counter mordekaiser top"), d, catalog);
+    expect((response as CounterResponse).recommendations.map((pick) => pick.category)).toEqual(["statistical_counter"]);
+    expect(response.limitations).toContain("None of your top champions have OP.GG matchup data against Mordekaiser.");
+  });
+
+  it("skips the lane check, and says so, when the lane list fails", async () => {
+    const d = deps({ getLaneMeta: vi.fn(async () => { throw new Error("down"); }) });
+    const { response } = await recommend(ask("counter mordekaiser top"), d, catalog);
+    expect((response as CounterResponse).recommendations.map((pick) => [pick.champion.english_name, pick.category]))
+      .toEqual([["Anivia", "statistical_counter"], ["Singed", "statistical_counter"], ["Aatrox", "pool_pick"], ["Wukong", "pool_pick"]]);
+    expect(response.limitations).toContain("OP.GG's top champion list couldn't be loaded, so picks weren't checked against it.");
   });
 
   it("still gives the statistical counter without a Riot ID", async () => {

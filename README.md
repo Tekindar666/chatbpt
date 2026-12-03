@@ -25,7 +25,7 @@ flowchart LR
 1. **Intent** (`src/lib/intent/`): rules resolve mode (counter or blind pick), opponent, and lane from the alias table in `.agents/skills/chinese-champion-aliases/SKILL.md`. Follow-ups fill missing details from earlier user messages. Unclear messages go to `gpt-5.6-luna`, falling back to `gpt-6-luna`.
 2. **Data** (`src/lib/opgg/`): one shared OP.GG MCP connection, a parser for OP.GG's text format, zod-checked responses, and an in-memory cache: lane lists and matchups for 6 h, difficulty for 24 h, profiles for 5 min. The chat page preloads the saved profile through `/api/warm`.
 3. **Ranking** (`src/lib/picks/`): plain functions, unit-tested with fake data.
-   - Counter: the statistical counter is the highest win rate into the opponent among OP.GG's returned counters. The pool pick is the highest matchup win rate among the player's ranked champions that have head-to-head data, even below 50%.
+   - Counter: only champions on OP.GG's lane list count. Statistical counters are up to 4 champions from OP.GG's two counter lists (`weak_counters` and the lane's `summary.positions` counters) that beat the opponent, ranked by win rate. If any are in the player's ranked pool, up to 2 are marked as pool picks too, chosen by most personal games. Otherwise the pool picks are the 2 lane-valid pool champions with the best head-to-head win rate, even below 50%. If the lane list fails to load, the lane check is skipped and the reply says so.
    - Blind pick: the pool pick is the highest personal win rate among pool champions on OP.GG's lane list. The accessible pick is the highest lane win rate with OP.GG difficulty ≤ 5. Each pick suggests banning its worst returned counter below 50%.
    - Ties break by larger sample, then lower champion ID. If one champion wins both categories, it appears once.
 4. **Reply**: templated text in the request's locale (`src/lib/picks/text.ts`), validated against `src/lib/agent/contract.ts`. The client then requests a 1–2 sentence summary from `/api/summary` using the selected model.
@@ -61,10 +61,5 @@ pnpm test:e2e:live  # one real request; uses OP.GG and model quota
 
 ## TODO
 
-- **Pool picks are weighted too heavily.** The pool pick wins on matchup win rate alone, ignoring matchup sample size and personal games. Against Viktor mid, Aatrox (54.17% over 144 games, 5 personal games) is shown next to Fizz (54.16% over 3,571 games). Ideally, return more champions ranked by win rate, with sample size and familiarity weighed in.
-- **Counter pool picks ignore lane.** Any ranked champion with OP.GG matchup data qualifies, so Aatrox can be recommended for mid. Blind picks already require the lane list; counters don't.
-- **Pool coverage is thin.** OP.GG returns about 3 counters per list, so few pool champions have head-to-head data, often 1–3 of 10.
-- **Profile analysis is still slow** (~25 s): it still runs a Codex agent with tools. Fetching the profile in code and making one LLM call would help.
-- **The LLM goes through Codex** (~3 s overhead per call) because the `OPENAI_API_KEY` in `.env.local` is invalid. A valid key and the `openai` client would be faster.
 - **The old agent code is unused:** `src/lib/agent/{prompt,run,result}.ts`, `src/lib/counters/{run,prompt}.ts`, `src/lib/blind-picks/prompt.ts`.
 - **Not ready for public traffic:** no auth or rate limits, and Codex writes a session log for every LLM call to `~/.codex/sessions` on the server.

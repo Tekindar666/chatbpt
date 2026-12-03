@@ -15,9 +15,10 @@ const en = {
   },
   reason: {
     statisticalCounter: (opponent: string) =>
-      `Highest win rate against ${opponent} among the counters OP.GG returned.`,
-    poolPick: (opponent: string, games: number) =>
-      `Your best matchup against ${opponent} among pool champions with data (${games} recorded ${games === 1 ? "game" : "games"}).`,
+      `One of OP.GG's highest win-rate counters to ${opponent} in this lane.`,
+    familiar: (games: number) => `You have ${games} ranked ${games === 1 ? "game" : "games"} on it.`,
+    poolPick: (opponent: string, lane: string) =>
+      `None of the counters are in your pool; this is your best matchup against ${opponent} among your ${lane} champions with data.`,
     stillUnfavorable: "It is still an unfavorable matchup.",
     blindPool: (lane: string, wins: number, games: number) =>
       `Your best personal win rate (${wins}/${games}) among champions in OP.GG's ${lane} list.`,
@@ -30,14 +31,13 @@ const en = {
     noPlayer: "No Riot ID was given, so there is no pick from your pool. Save one on the Profile page.",
     profileFailed: "Your OP.GG profile couldn't be loaded, so there is no pick from your pool.",
     emptyPool: "No ranked champions were found in your OP.GG profile.",
-    snapshot: "Your pool is OP.GG's ranked snapshot and may not cover your whole history.",
-    coverage: (covered: number, total: number, opponent: string) =>
-      `OP.GG had matchup data against ${opponent} for ${covered} of your ${total} pool champions.`,
+    noPoolMatchups: (opponent: string, lane: string) =>
+      `None of your ${lane} champions have OP.GG matchup data against ${opponent}.`,
+    laneUnchecked: (lane: string) =>
+      `OP.GG's ${lane} champion list couldn't be loaded, so picks weren't checked against it.`,
     opponentFailed: (opponent: string) => `OP.GG matchup data for ${opponent} couldn't be loaded.`,
     noCounters: (opponent: string) => `OP.GG returned no counters for ${opponent} in this lane.`,
     aggregate: "Win rates are OP.GG ranked aggregates across all tiers and don't guarantee individual results.",
-    smallPoolSample: (champion: string, games: number) =>
-      `You have only ${games} recorded ${games === 1 ? "game" : "games"} on ${champion}.`,
     personalScope: "Personal records come from OP.GG's ranked snapshot and may combine lanes and queues.",
     laneList: (lane: string) => `Only champions in OP.GG's ${lane} list are considered.`,
     difficulty: "Difficulty is OP.GG's coarse 0–10 rating, not a guarantee that a champion is easy.",
@@ -64,8 +64,9 @@ const zhCN: PickText = {
     insufficient: "目前 OP.GG 数据不足，无法给出推荐。",
   },
   reason: {
-    statisticalCounter: (opponent) => `OP.GG 返回的克制英雄中，对${opponent}胜率最高。`,
-    poolPick: (opponent, games) => `在有数据的英雄池英雄中对${opponent}胜率最高（${games} 场记录）。`,
+    statisticalCounter: (opponent) => `OP.GG 在该分路对${opponent}胜率最高的克制英雄之一。`,
+    familiar: (games) => `你有 ${games} 场排位记录。`,
+    poolPick: (opponent, lane) => `克制英雄都不在你的英雄池中；这是你有数据的${lane}英雄里对${opponent}胜率最高的。`,
     stillUnfavorable: "但仍是劣势对局。",
     blindPool: (lane, wins, games) => `在 OP.GG ${lane}榜单内的英雄中，你的个人胜率最高（${games} 场 ${wins} 胜）。`,
     smallSample: "样本较小。",
@@ -76,12 +77,11 @@ const zhCN: PickText = {
     noPlayer: "未提供 Riot ID，因此没有英雄池推荐。可以在资料页保存。",
     profileFailed: "无法加载你的 OP.GG 资料，因此没有英雄池推荐。",
     emptyPool: "你的 OP.GG 资料中没有排位英雄记录。",
-    snapshot: "英雄池来自 OP.GG 的排位快照，可能不包含全部历史。",
-    coverage: (covered, total, opponent) => `你的 ${total} 个英雄池英雄中，有 ${covered} 个有对阵${opponent}的数据。`,
+    noPoolMatchups: (opponent, lane) => `你的${lane}英雄都没有对阵${opponent}的 OP.GG 数据。`,
+    laneUnchecked: (lane) => `无法加载 OP.GG ${lane}英雄榜单，因此未按分路筛选。`,
     opponentFailed: (opponent) => `无法加载${opponent}的 OP.GG 对局数据。`,
     noCounters: (opponent) => `OP.GG 没有返回${opponent}在该分路的克制英雄。`,
     aggregate: "胜率为 OP.GG 全段位排位汇总数据，不能保证个人对局结果。",
-    smallPoolSample: (champion, games) => `你的${champion}只有 ${games} 场记录。`,
     personalScope: "个人战绩来自 OP.GG 排位快照，可能包含多个分路和队列。",
     laneList: (lane) => `只考虑 OP.GG ${lane}榜单中的英雄。`,
     difficulty: "难度是 OP.GG 的 0–10 粗略评分，不代表一定容易上手。",

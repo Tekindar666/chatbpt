@@ -79,11 +79,19 @@ describe("counter contract", () => {
     expect(counterResponseSchema.safeParse(data).success).toBe(false);
   });
 
-  it("rejects repeated categories and more than two picks", () => {
+  it("allows up to four counters and two pool picks", () => {
     const data = response();
-    data.recommendations.push({ ...data.recommendations[0], champion: champion(266) });
-    expect(counterResponseSchema.safeParse(data).success).toBe(false);
-    data.recommendations.push({ ...data.recommendations[0], champion: champion(36) });
+    const pick = data.recommendations[0];
+    for (const id of [20, 21, 22]) data.recommendations.push({ ...pick, champion: champion(id) });
+    for (const id of [30, 31]) {
+      data.recommendations.push({ ...pick, champion: champion(id), category: "pool_pick", player_games: 3 });
+    }
+    expect(counterResponseSchema.safeParse(data).success).toBe(true);
+
+    const tooManyCounters = { ...data, recommendations: [...data.recommendations, { ...pick, champion: champion(23) }] };
+    expect(counterResponseSchema.safeParse(tooManyCounters).success).toBe(false);
+
+    data.recommendations[0] = { ...pick, category: "both", player_games: 3 };
     expect(counterResponseSchema.safeParse(data).success).toBe(false);
   });
 

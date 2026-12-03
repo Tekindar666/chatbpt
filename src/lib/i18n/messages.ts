@@ -62,15 +62,20 @@ const en = {
     },
   },
   reply: {
-    statisticalCounter: "Statistical counter",
+    counters: "Counters: ",
+    fromPool: "From your pool: ",
+    counterItem: (name: string, rate: string, games: string) => `**${name}** ${rate}% (${games} games)`,
+    poolCounter: (name: string, games: number) =>
+      `**${name}**, listed above (you have ${games} ranked ${games === 1 ? "game" : "games"})`,
+    poolMatchup: (name: string, rate: string, opponent: string, games: string, yours: number,
+      unfavorable: boolean) =>
+      `**${name}**, ${rate}% against ${opponent} over ${games} games (you have ${yours} ranked ${yours === 1 ? "game" : "games"})${unfavorable ? ", still unfavorable" : ""}`,
+    listSeparator: ", ",
+    poolSeparator: "; ",
+    sentenceSeparator: " ",
     poolPick: "Pool pick",
-    counterBoth: "Statistical counter + pool pick",
     accessiblePick: "Accessible pick",
     blindBoth: "Pool pick + accessible pick",
-    assessments: { favorable: "favorable", even: "even", unfavorable: "unfavorable" },
-    matchup: (rate: string, opponent: string, games: string, assessment: string) =>
-      `**${rate}%** win rate against ${opponent} across ${games} games (${assessment})`,
-    recordedGames: (games: number) => `Your recorded games: ${games}`,
     laneWinRate: (rate: string, games: string) => `Lane win rate: **${rate}%** across ${games} games`,
     record: (wins: number, games: number, rate: string) =>
       `Your record: ${wins}/${games} wins (**${rate}%**), not necessarily in this lane`,
@@ -144,15 +149,18 @@ const zhCN: Messages = {
     },
   },
   reply: {
-    statisticalCounter: "数据克制",
+    counters: "克制英雄：",
+    fromPool: "你的英雄池：",
+    counterItem: (name, rate, games) => `**${name}** ${rate}%（${games} 场）`,
+    poolCounter: (name, games) => `**${name}**，即上方克制英雄（你有 ${games} 场排位）`,
+    poolMatchup: (name, rate, opponent, games, yours, unfavorable) =>
+      `**${name}**，对${opponent}胜率 ${rate}%，共 ${games} 场（你有 ${yours} 场排位）${unfavorable ? "，仍是劣势" : ""}`,
+    listSeparator: "、",
+    poolSeparator: "；",
+    sentenceSeparator: "",
     poolPick: "英雄池推荐",
-    counterBoth: "数据克制 + 英雄池推荐",
     accessiblePick: "易上手推荐",
     blindBoth: "英雄池推荐 + 易上手推荐",
-    assessments: { favorable: "优势", even: "均势", unfavorable: "劣势" },
-    matchup: (rate: string, opponent: string, games: string, assessment: string) =>
-      `对阵${opponent}胜率 **${rate}%**，共 ${games} 场（${assessment}）`,
-    recordedGames: (games: number) => `你的记录场次：${games}`,
     laneWinRate: (rate: string, games: string) => `分路胜率 **${rate}%**，共 ${games} 场`,
     record: (wins: number, games: number, rate: string) =>
       `你的战绩：${games} 场 ${wins} 胜（**${rate}%**），不一定是该分路`,

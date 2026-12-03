@@ -23,6 +23,8 @@ const counterReply = {
   limitations: ["历史胜率不保证个人结果。"],
 };
 
+const counterLine = "Counters: Warwick 55.7% (1,000 games)";
+
 const blindReply = {
   type: "blind_pick_recommendations",
   status: "ok",
@@ -65,9 +67,8 @@ test("keeps a conversation and sends it as context", async ({ page }) => {
   await input.fill("  上路铁男怎么打？ Tekindar666#8848 NA  ");
   await page.getByRole("button", { name: "Send" }).click();
 
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toBeVisible();
-  await expect(page.locator("strong", { hasText: "55.7%" })).toBeVisible();
-  await expect(page.getByText("win rate against Mordekaiser across 1,000 games (favorable)", { exact: false })).toBeVisible();
+  await expect(page.getByText(counterLine)).toBeVisible();
+  await expect(page.locator("strong", { hasText: "Warwick" })).toBeVisible();
   await expect(input).toHaveValue("");
   expect(bodies).toEqual([{
     messages: [{ role: "user", content: "上路铁男怎么打？ Tekindar666#8848 NA" }],
@@ -79,13 +80,13 @@ test("keeps a conversation and sends it as context", async ({ page }) => {
   await input.press("Enter");
 
   await expect(page.getByRole("heading", { name: "Garen · Pool pick + accessible pick" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toBeVisible();
+  await expect(page.getByText(counterLine)).toBeVisible();
   await expect(page.getByRole("heading", { name: "You" })).toHaveCount(2);
   await expect(page.getByRole("heading", { name: "Assistant" })).toHaveCount(2);
 
   const second = bodies.at(-1) as { messages: { role: string; content: string }[] };
   expect(second.messages.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
-  expect(second.messages[1].content).toContain("### Warwick · Statistical counter");
+  expect(second.messages[1].content).toContain("Counters: **Warwick** 55.7% (1,000 games)");
   expect(second.messages[2]).toEqual({ role: "user", content: "那盲选呢？" });
 });
 
@@ -100,7 +101,7 @@ test("renders Markdown but not raw HTML from the model", async ({ page }) => {
 
   const reply = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Assistant" }) });
   await expect(reply.locator("strong", { hasText: "重点" })).toBeVisible();
-  await expect(reply.locator("ul li").first()).toBeVisible();
+  await expect(reply.locator("em").first()).toBeVisible();
   await expect(reply.locator("img, b")).toHaveCount(0);
   expect(await page.evaluate(() => "hacked" in window)).toBe(false);
 });
@@ -145,7 +146,7 @@ test("shows a summary above the reply once it arrives", async ({ page }) => {
   await page.getByLabel("Message").fill("上路铁男");
   await page.getByLabel("Message").press("Enter");
 
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toBeVisible();
+  await expect(page.getByText(counterLine)).toBeVisible();
   await expect(page.getByText("Summarizing…")).toBeVisible();
   expect(summaryBodies).toEqual([{ response: counterReply, locale: "en", model: "gpt-6.1-sol" }]);
 
@@ -160,7 +161,7 @@ test("a failed summary disappears without an error", async ({ page }) => {
   await page.getByLabel("Message").fill("上路铁男");
   await page.getByLabel("Message").press("Enter");
 
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toBeVisible();
+  await expect(page.getByText(counterLine)).toBeVisible();
   await expect(page.getByText("Summarizing…")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
 });
@@ -219,10 +220,10 @@ test("new chat clears the conversation", async ({ page }) => {
   await expect(newChat).toBeDisabled();
   await page.getByLabel("Message").fill("上路铁男");
   await page.getByLabel("Message").press("Enter");
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toBeVisible();
+  await expect(page.getByText(counterLine)).toBeVisible();
 
   await newChat.click();
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toHaveCount(0);
+  await expect(page.getByText(counterLine)).toHaveCount(0);
   await page.getByLabel("Message").fill("上路盲选");
   await page.getByLabel("Message").press("Enter");
   await expect(page.getByRole("heading", { name: "Assistant" })).toHaveCount(1);
@@ -238,10 +239,10 @@ test("reload clears the conversation", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Message").fill("上路铁男");
   await page.getByLabel("Message").press("Enter");
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toBeVisible();
+  await expect(page.getByText(counterLine)).toBeVisible();
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toHaveCount(0);
+  await expect(page.getByText(counterLine)).toHaveCount(0);
 });
 
 test("Shift+Enter adds a line, and empty messages are not sent", async ({ page }) => {
@@ -281,7 +282,7 @@ test("blocks duplicate submits while pending", async ({ page }) => {
   expect(bodies).toHaveLength(1);
 
   release();
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toBeVisible();
+  await expect(page.getByText(counterLine)).toBeVisible();
 });
 
 test("a failed message returns to the box and leaves the conversation intact", async ({ page }) => {

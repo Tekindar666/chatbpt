@@ -1,3 +1,4 @@
+import { MAX_COUNTER_PICKS, MAX_POOL_PICKS } from "../counters/contract";
 import type { LaneEntry, Matchup, Matchups, PoolEntry } from "../opgg/api";
 
 export const MAX_EASY_DIFFICULTY = 5;
@@ -9,8 +10,6 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
 const byRateThenSample = (a: Evidence, b: Evidence) =>
   b.rate - a.rate || b.games - a.games || a.id - b.id;
 
-const best = (items: Evidence[]) => [...items].sort(byRateThenSample)[0] ?? null;
-
 /** Rate of the champion listed in a matchup entry, against the analysed champion. */
 const listedRate = (entry: Matchup) => round2(100 * (entry.play - entry.win) / entry.play);
 /** Rate of the analysed champion against the listed champion. */
@@ -18,10 +17,32 @@ const analysedRate = (entry: Matchup) => round2(100 * entry.win / entry.play);
 
 const allEntries = (matchups: Matchups) => [...matchups.strong, ...matchups.weak, ...matchups.lane];
 
-export function statisticalCounter(opponentId: number, opponent: Matchups): Evidence | null {
-  return best(opponent.weak
-    .filter((entry) => entry.play > 0 && entry.id !== opponentId)
-    .map((entry) => ({ id: entry.id, rate: listedRate(entry), games: entry.play })));
+/** Lane-valid champions from OP.GG's two counter lists that beat the opponent, best first. */
+export function statisticalCounters(
+  opponentId: number,
+  opponent: Matchups,
+  inLane: (id: number) => boolean,
+  limit = MAX_COUNTER_PICKS,
+): Evidence[] {
+  const byId = new Map<number, Evidence>();
+  for (const entry of [...opponent.weak, ...opponent.lane]) {
+    if (entry.play <= 0 || entry.id === opponentId || !inLane(entry.id)) continue;
+    const seen = byId.get(entry.id);
+    if (!seen || entry.play > seen.games) {
+      byId.set(entry.id, { id: entry.id, rate: listedRate(entry), games: entry.play });
+    }
+  }
+  return [...byId.values()].filter((entry) => entry.rate > 50).sort(byRateThenSample).slice(0, limit);
+}
+
+/** Counters the player has played, most personal games first. */
+export function familiarCounters(counters: Evidence[], pool: PoolEntry[], limit = MAX_POOL_PICKS): number[] {
+  const games = new Map(pool.map((entry) => [entry.id, entry.games]));
+  return counters
+    .filter((counter) => games.has(counter.id))
+    .sort((a, b) => games.get(b.id)! - games.get(a.id)! || byRateThenSample(a, b))
+    .slice(0, limit)
+    .map((counter) => counter.id);
 }
 
 export function poolMatchup(
@@ -39,8 +60,8 @@ export function poolMatchup(
   return fromOwn ? { id: championId, rate: analysedRate(fromOwn), games: fromOwn.play } : null;
 }
 
-export function bestPoolMatchup(evidence: (Evidence | null)[]) {
-  return best(evidence.filter((item): item is Evidence => item !== null));
+export function bestPoolMatchups(evidence: (Evidence | null)[], limit = MAX_POOL_PICKS): Evidence[] {
+  return evidence.filter((item): item is Evidence => item !== null).sort(byRateThenSample).slice(0, limit);
 }
 
 export type RankedLaneEntry = { id: number; rate: number; games: number };

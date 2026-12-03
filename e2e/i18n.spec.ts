@@ -18,6 +18,8 @@ const counterReply = {
   limitations: [],
 };
 
+const counterLine = "Counters: Warwick 55.7% (1,000 games)";
+
 test("defaults to English and switches to Simplified Chinese", async ({ page, context }) => {
   const bodies: unknown[] = [];
   await page.route("**/api/agent", (route) => {
@@ -37,7 +39,7 @@ test("defaults to English and switches to Simplified Chinese", async ({ page, co
 
   await page.getByLabel("消息").fill("上路铁男");
   await page.getByRole("button", { name: "发送" }).click();
-  await expect(page.getByRole("heading", { name: "狼人 (Warwick) · 数据克制" })).toBeVisible();
+  await expect(page.getByText("克制英雄：狼人 (Warwick) 55.7%（1,000 场）")).toBeVisible();
   expect(bodies.at(-1)).toMatchObject({ locale: "zh-CN" });
 
   await page.reload();
@@ -50,11 +52,11 @@ test("switching language keeps the current conversation", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Message").fill("上路铁男");
   await page.getByLabel("Message").press("Enter");
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toBeVisible();
+  await expect(page.getByText(counterLine)).toBeVisible();
 
   await page.getByLabel("Language").selectOption("zh-CN");
   await expect(page.getByRole("heading", { level: 1, name: "聊天" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Warwick · Statistical counter" })).toBeVisible();
+  await expect(page.getByText(counterLine)).toBeVisible();
 });
 
 test.describe("with a Chinese browser", () => {

@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const MAX_COUNTER_PICKS = 4;
+export const MAX_POOL_PICKS = 2;
+
 export const counterRequestSchema = z.strictObject({
   message: z.string().trim().min(1).max(4000),
   player: z.strictObject({
@@ -28,7 +31,7 @@ export const counterResponseShape = z.strictObject({
     player_games: z.number().int().positive().nullable(),
     assessment: z.enum(["favorable", "even", "unfavorable"]),
     reason: z.string().min(1),
-  })).max(2),
+  })).max(MAX_COUNTER_PICKS + MAX_POOL_PICKS),
   message: z.string().min(1),
   limitations: z.array(z.string().min(1)),
 });
@@ -48,10 +51,11 @@ export const counterResponseSchema = counterResponseShape.superRefine((response,
   if (new Set(picks.map((pick) => pick.champion.id)).size !== picks.length) {
     issue("A champion must not appear twice.");
   }
-  for (const category of ["statistical_counter", "pool_pick"] as const) {
-    if (picks.filter((pick) => pick.category === category || pick.category === "both").length > 1) {
-      issue("Each recommendation category may appear only once.");
-    }
+  if (picks.filter((pick) => pick.category !== "pool_pick").length > MAX_COUNTER_PICKS) {
+    issue(`At most ${MAX_COUNTER_PICKS} statistical counters.`);
+  }
+  if (picks.filter((pick) => pick.category !== "statistical_counter").length > MAX_POOL_PICKS) {
+    issue(`At most ${MAX_POOL_PICKS} pool picks.`);
   }
   for (const pick of picks) {
     if (pick.champion.id === response.opponent?.id) {
