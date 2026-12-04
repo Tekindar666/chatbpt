@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ThreadItem } from "@openai/codex-sdk";
 import { blindPickResponseSchema } from "./contract";
-import { agentOutputSchema, agentResponseSchema } from "../agent/contract";
-import { parseAgentResult } from "../agent/result";
-import { buildAgentPrompt } from "../agent/prompt";
+import { agentResponseSchema } from "../agent/contract";
 
 function response() {
   return {
@@ -34,16 +31,6 @@ function response() {
     message: "根据个人记录和 OP.GG 数据，推荐：",
     limitations: ["个人记录不一定仅限上路；难度评分不代表盲选安全性。"],
   };
-}
-
-function evidence(tools = [
-  "lol_get_summoner_profile", "lol_list_lane_meta_champions",
-  "lol_list_champion_details", "lol_get_champion_analysis",
-]): ThreadItem[] {
-  return tools.map((tool, i) => ({
-    id: String(i), type: "mcp_tool_call", server: "opgg", tool,
-    arguments: {}, status: "completed", result: { content: [], structured_content: {} },
-  }));
 }
 
 describe("blind-pick contract", () => {
@@ -133,43 +120,9 @@ describe("blind-pick contract", () => {
   });
 });
 
-describe("mode routing and evidence", () => {
-  it("uses an object-root output schema and validates the selected mode", () => {
-    expect(agentOutputSchema.type).toBe("object");
+describe("mode routing", () => {
+  it("validates the response against the selected mode", () => {
     expect(agentResponseSchema.parse(response()).type).toBe("blind_pick_recommendations");
     expect(agentResponseSchema.safeParse({ ...response(), type: "counter_recommendations" }).success).toBe(false);
-  });
-
-  it("requires role evidence, difficulty evidence for accessible picks, and ban evidence", () => {
-    const data = response();
-    data.recommendations[0].category = "both";
-    expect(parseAgentResult(JSON.stringify(data), evidence()).type).toBe("blind_pick_recommendations");
-    for (const tool of ["lol_get_summoner_profile", "lol_list_lane_meta_champions",
-      "lol_list_champion_details", "lol_get_champion_analysis"]) {
-      expect(() => parseAgentResult(JSON.stringify(data), evidence().filter(
-        (item) => item.type !== "mcp_tool_call" || item.tool !== tool,
-      ))).toThrow();
-    }
-  });
-
-  it("can return a pool pick when difficulty and ban evidence are unavailable", () => {
-    const data = response();
-    data.recommendations[0].difficulty = null;
-    data.recommendations[0].ban = null;
-    expect(parseAgentResult(JSON.stringify(data), evidence([
-      "lol_get_summoner_profile", "lol_list_lane_meta_champions",
-    ])).status).toBe("ok");
-  });
-
-  it("provides both policies without requiring an opponent for blind picks", () => {
-    const prompt = buildAgentPrompt({
-      messages: [{ role: "user", content: "上路先手选什么？" }],
-    }, "剑魔 → Aatrox");
-    expect(prompt).toContain("counter_recommendations");
-    expect(prompt).toContain("blind_pick_recommendations");
-    expect(prompt).toContain("Do not ask for an enemy in this mode");
-    expect(prompt).toContain("A 1-0 champion MUST outrank a 60-40 champion");
-    expect(prompt).toContain("info.difficulty <= 5");
-    expect(prompt).toContain("剑魔 → Aatrox");
   });
 });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { agentRequestSchema, MAX_CHAT_MESSAGES, type ChatMessage } from "./contract";
-import { buildAgentPrompt } from "./prompt";
 
 const user = (content: string): ChatMessage => ({ role: "user", content });
 const assistant = (content: string): ChatMessage => ({ role: "assistant", content });
@@ -46,35 +45,10 @@ describe("agent request", () => {
       messages: [{ role: "user", content: "铁男", extra: true }],
     }).success).toBe(false);
   });
-});
-
-describe("agent prompt language", () => {
-  const messages = [user("铁男")];
-
-  it("follows the selected locale and keeps it out of the request JSON", () => {
-    const prompt = buildAgentPrompt({ messages, locale: "en" }, "");
-    expect(prompt).toContain("in English, whatever language the user writes in");
-    expect(prompt).toContain("the English champion name");
-    expect(prompt).toContain(JSON.stringify({ messages }));
-    expect(buildAgentPrompt({ messages, locale: "zh-CN" }, "")).toContain("in Simplified Chinese");
-  });
-
-  it("falls back to the user's language without a locale", () => {
-    expect(buildAgentPrompt({ messages }, "")).toContain("user's language, Chinese by default");
-  });
 
   it("accepts only supported locales", () => {
+    const messages = [user("铁男")];
     expect(agentRequestSchema.safeParse({ messages, locale: "zh-CN" }).success).toBe(true);
     expect(agentRequestSchema.safeParse({ messages, locale: "zh-TW" }).success).toBe(false);
-  });
-});
-
-describe("agent prompt", () => {
-  it("embeds the whole conversation as JSON and prioritizes the latest message", () => {
-    const request = { messages: [user("上路铁男"), assistant("推荐狼人。"), user("那中路呢？")] };
-    const prompt = buildAgentPrompt(request, "剑魔 → Aatrox");
-    expect(prompt).toContain(JSON.stringify(request));
-    expect(prompt).toContain("Answer ONLY the latest user message");
-    expect(prompt).toContain("never reuse their statistics as evidence");
   });
 });

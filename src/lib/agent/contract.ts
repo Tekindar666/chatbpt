@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { counterResponseSchema, counterResponseShape } from "../counters/contract";
+import { counterResponseSchema } from "../counters/contract";
 import { playerSchema } from "../analysis/contract";
-import { blindPickResponseSchema, blindPickResponseShape } from "../blind-picks/contract";
+import { blindPickResponseSchema } from "../blind-picks/contract";
 import { buildResponseSchema } from "../builds/contract";
 import { modelSchema } from "../models";
 import { localeSchema } from "../i18n/locales";
@@ -41,14 +41,3 @@ export const agentResponseSchema = z.discriminatedUnion("type", [
 ]);
 
 export type AgentResponse = z.infer<typeof agentResponseSchema>;
-
-// Keep an object at the JSON Schema root; the model selects the response type.
-const outputShape = counterResponseShape.extend({
-  type: z.enum(["counter_recommendations", "blind_pick_recommendations"]),
-  recommendations: z.array(z.union([
-    counterResponseShape.shape.recommendations.element,
-    blindPickResponseShape.shape.recommendations.element,
-  ])).max(2),
-});
-
-export const agentOutputSchema = z.toJSONSchema(outputShape);

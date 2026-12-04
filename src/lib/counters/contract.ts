@@ -3,22 +3,13 @@ import { z } from "zod";
 export const MAX_COUNTER_PICKS = 4;
 export const MAX_POOL_PICKS = 2;
 
-export const counterRequestSchema = z.strictObject({
-  message: z.string().trim().min(1).max(4000),
-  player: z.strictObject({
-    game_name: z.string().trim().min(1).max(100),
-    tag_line: z.string().trim().min(1).max(20),
-    region: z.string().trim().min(1).max(20),
-  }).optional(),
-});
-
 export const championSchema = z.strictObject({
   id: z.number().int().positive(),
   english_name: z.string().min(1),
   display_name: z.string().min(1),
 });
 
-export const counterResponseShape = z.strictObject({
+const counterResponseShape = z.strictObject({
   type: z.literal("counter_recommendations"),
   status: z.enum(["ok", "needs_clarification", "insufficient_data"]),
   opponent: championSchema.nullable(),
@@ -35,8 +26,6 @@ export const counterResponseShape = z.strictObject({
   message: z.string().min(1),
   limitations: z.array(z.string().min(1)),
 });
-
-export const counterOutputSchema = z.toJSONSchema(counterResponseShape);
 
 export const counterResponseSchema = counterResponseShape.superRefine((response, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: "custom", message });
@@ -75,5 +64,4 @@ export const counterResponseSchema = counterResponseShape.superRefine((response,
   }
 });
 
-export type CounterRequest = z.infer<typeof counterRequestSchema>;
 export type CounterResponse = z.infer<typeof counterResponseSchema>;

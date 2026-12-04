@@ -3,7 +3,7 @@ import { championSchema } from "../counters/contract";
 
 export const MAX_EASY_DIFFICULTY = 5;
 
-export const blindPickResponseShape = z.strictObject({
+const blindPickResponseShape = z.strictObject({
   type: z.literal("blind_pick_recommendations"),
   status: z.enum(["ok", "needs_clarification", "insufficient_data"]),
   opponent: z.null(),

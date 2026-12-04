@@ -62,5 +62,4 @@ pnpm test:e2e:live  # one real request; uses OP.GG and model quota
 
 ## TODO
 
-- **The old agent code is unused:** `src/lib/agent/{prompt,run,result}.ts`, `src/lib/counters/{run,prompt}.ts`, `src/lib/blind-picks/prompt.ts`.
 - **Not ready for public traffic:** no auth or rate limits in the app. The beta relies on Vercel Deployment Protection (All Deployments + a Shareable Link) and the OpenAI project's spending cap.
