@@ -11,6 +11,12 @@ pnpm dev
 
 Set `OPENAI_API_KEY` in `.env.local` (and in the Vercel project's environment variables). LLM calls go straight to the OpenAI Responses API with structured outputs (`src/lib/llm/openai.ts`) and bill to that key. Deploy to the Node.js runtime, not Edge.
 
+Set `APP_PASSWORD` the same way. Every page redirects to `/login` and every API route returns 401 until the visitor enters that password. If it is unset, nobody can get in.
+
+## Access
+
+There is no user database. `src/proxy.ts` checks an httpOnly `auth` cookie of the form `expiresAt.HMAC(APP_PASSWORD, expiresAt)` (`src/lib/auth/token.ts`), set by the login Server Action for 14 days. The expiry is signed, so it cannot be extended by hand. Changing `APP_PASSWORD` logs everyone out. There is no rate limit on login attempts, so use a long password.
+
 ## How a chat request works
 
 ```mermaid

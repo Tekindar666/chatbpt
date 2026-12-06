@@ -11,6 +11,13 @@ const en = {
     model: "Model",
     language: "Language",
   },
+  login: {
+    title: "Enter password",
+    password: "Password",
+    submit: "Enter",
+    submitting: "Checking…",
+    wrong: "Wrong password.",
+  },
   chat: {
     title: "Chat",
     newChat: "New chat",
@@ -116,6 +123,13 @@ const zhCN: Messages = {
     profile: "资料",
     model: "模型",
     language: "语言",
+  },
+  login: {
+    title: "输入密码",
+    password: "密码",
+    submit: "进入",
+    submitting: "验证中…",
+    wrong: "密码错误。",
   },
   chat: {
     title: "聊天",

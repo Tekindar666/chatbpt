@@ -1,0 +1,55 @@
+.page {
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  padding: 48px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.field input {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--foreground);
+  background: var(--background);
+  font: inherit;
+}
+
+.error {
+  margin: 0;
+  color: var(--error);
+}
+
+.form button {
+  padding: 8px 18px;
+  border: 1px solid var(--foreground);
+  border-radius: 8px;
+  color: var(--background);
+  background: var(--foreground);
+  cursor: pointer;
+}
+
+.form button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

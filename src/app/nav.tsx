@@ -18,6 +18,8 @@ export function Nav() {
     { href: "/profile", label: t.nav.profile },
   ];
 
+  if (pathname === "/login") return null;
+
   return (
     <nav className={styles.nav} aria-label="Main">
       <span className={styles.brand}>chatbpt</span>
